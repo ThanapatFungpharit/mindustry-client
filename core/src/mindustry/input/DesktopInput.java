@@ -21,6 +21,7 @@ import mindustry.*;
 import mindustry.ai.types.*;
 import mindustry.client.*;
 import mindustry.client.antigrief.*;
+import mindustry.client.autodrill.*;
 import mindustry.client.communication.*;
 import mindustry.client.navigation.*;
 import mindustry.client.navigation.waypoints.*;
@@ -421,6 +422,8 @@ public class DesktopInput extends InputHandler{
                 if(input.keyTap(Binding.autoMine) && (input.shift() || (player != null && player.unit() != null && player.unit().type.mineTier > 0))){
                     Navigation.follow(new MinePath());
                 }
+
+                if(input.keyTap(Binding.autoDrill)) AutoDrill.toggle();
 
                 if (input.keyTap(Binding.autoTransfer)) {
                     AutoTransfer.enabled ^= true;

@@ -103,8 +103,8 @@ public class Binding{
     pause = KeyBind.add("pause", KeyCode.space),
     skipWave = KeyBind.add("skip_wave", KeyCode.unset),
     minimap = KeyBind.add("minimap", KeyCode.m),
-    research = KeyBind.add("research", KeyCode.j),
-    planetMap = KeyBind.add("planet_map", KeyCode.n),
+    research = KeyBind.add("research", KeyCode.unset), //HUD research button; J is used for auto drill
+    planetMap = KeyBind.add("planet_map", KeyCode.unset), //pause menu button
     blockInfo = KeyBind.add("block_info", KeyCode.f1),
     toggleMenus = KeyBind.add("toggle_menus", KeyCode.c),
     screenshot = KeyBind.add("screenshot", KeyCode.f12),
@@ -168,6 +168,7 @@ public class Binding{
     sendBuildQueue = KeyBind.add("send_build_queue", KeyCode.apostrophe),
     toggleAutoTarget = KeyBind.add("toggle_auto_target", KeyCode.x),
     autoTransfer = KeyBind.add("auto_transfer", KeyCode.x, KeyCode.shiftLeft),
+    autoDrill = KeyBind.add("auto_drill", KeyCode.j), //automation keys sit together: J drill, K mine, L repair, ; build
     showMassdriverConfigs = KeyBind.add("show_massdriver_configs", KeyCode.f3),
     forcePlaceModifier = KeyBind.add("force_place_modifier", KeyCode.altLeft),
     clearFrozenPlans = KeyBind.add("clear_frozen_plans", KeyCode.q, KeyCode.shiftLeft),

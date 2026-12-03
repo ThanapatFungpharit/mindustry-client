@@ -1,0 +1,355 @@
+package mindustry.client.autodrill;
+
+import arc.Core;
+import arc.math.geom.Point2;
+import arc.struct.IntIntMap;
+import arc.struct.IntMap;
+import arc.struct.IntSeq;
+import arc.struct.IntSet;
+import arc.struct.ObjectIntMap;
+import arc.struct.ObjectMap;
+import arc.struct.Queue;
+import arc.struct.Seq;
+import arc.util.Log;
+import mindustry.Vars;
+import mindustry.content.Blocks;
+import mindustry.entities.units.BuildPlan;
+import mindustry.game.Team;
+import mindustry.type.Item;
+import mindustry.world.Tile;
+import mindustry.world.blocks.distribution.ItemBridge;
+import mindustry.world.blocks.production.Drill;
+
+import java.util.InputMismatchException;
+
+
+public class BridgeDrill {
+    public static void fill(Tile tile, Drill drill, Direction direction) {
+        if (drill.size != 2) throw new InputMismatchException("Drill must have a size of 2");
+
+        int maxTiles = Core.settings.getInt(
+            "autodrill-" + (drill == Blocks.mechanicalDrill ? "mechanical" : "pneumatic") + "-max-tiles");
+
+        Seq<Tile> tiles = Util.getConnectedTiles(tile, maxTiles);
+        Util.expandArea(tiles, drill.size / 2);
+        placeDrillsAndBridges(tile, tiles, drill, direction);
+    }
+
+    private static void placeDrillsAndBridges(Tile source, Seq<Tile> tiles, Drill drill, Direction direction) {
+        Team team = Vars.player.team();
+        ItemBridge bridge = (ItemBridge) Blocks.itemBridge;
+        int range = bridge.range;
+        PlacementGrid grid = new PlacementGrid(team);
+
+        Seq<Tile> drillTiles = tiles.select(BridgeDrill::isDrillTile);
+
+        int minOresPerDrill = Core.settings.getInt(
+            "autodrill-" + (drill == Blocks.blastDrill ? "airblast"
+                : (drill == Blocks.laserDrill ? "laser"
+                    : (drill == Blocks.pneumaticDrill ? "pneumatic" : "mechanical")))
+            + "-min-ores");
+
+        // --- Phase 1: drills (correct resource, enough ore, footprint free) ---
+        Seq<BuildPlan> drillPlans = new Seq<>();
+        for (Tile t : drillTiles) {
+            ObjectIntMap.Entry<Item> itemAndCount = Util.countOre(t, drill);
+            if (itemAndCount == null || itemAndCount.key != source.drop() || itemAndCount.value < minOresPerDrill) continue;
+            grid.tryAdd(new BuildPlan(t.x, t.y, 0, drill), drillPlans);
+        }
+        if (drillPlans.isEmpty()) return;
+
+        // --- Phase 2: bridge candidates ---
+        // Each drill prefers its regular grid bridge spots (x % 3 == 0 && y % 3 == 0).
+        // If every grid spot next to it is blocked by terrain or buildings, any open
+        // edge tile is used as a fallback so the drill can still be connected.
+        IntSet nodes = new IntSet();
+        ObjectMap<BuildPlan, IntSeq> drillOutputs = new ObjectMap<>();
+        for (BuildPlan dp : drillPlans) {
+            IntSeq outputs = new IntSeq();
+            Seq<Tile> edges = Util.getNearbyTiles(dp.x, dp.y, drill);
+            for (Tile n : edges) {
+                if (isBridgeTile(n) && grid.canPlace(bridge, n.x, n.y, 0)) outputs.add(n.pos());
+            }
+            if (outputs.isEmpty()) {
+                for (Tile n : edges) {
+                    if (grid.canPlace(bridge, n.x, n.y, 0)) outputs.add(n.pos());
+                }
+            }
+            for (int i = 0; i < outputs.size; i++) nodes.add(outputs.get(i));
+            drillOutputs.put(dp, outputs);
+        }
+        // Free grid spots inside the patch act as relays across gaps and obstacles.
+        for (Tile t : tiles) {
+            if (isBridgeTile(t) && grid.canPlace(bridge, t.x, t.y, 0)) nodes.add(t.pos());
+        }
+        if (nodes.isEmpty()) return;
+
+        // --- Phase 3: outlet ---
+        // Ideal: one grid step beyond the outermost candidate in the output direction.
+        // If that tile is blocked, try other distances within bridge range, then slide
+        // sideways, so a single rock or building does not cancel the whole layout.
+        int outerPos = -1, outerVal = Integer.MIN_VALUE;
+        for (IntSet.IntSetIterator it = new IntSet.IntSetIterator(nodes); it.hasNext; ) {
+            int p = it.next();
+            int v = direction.primaryAxis(new Point2(Point2.x(p), Point2.y(p)));
+            if (v > outerVal) {
+                outerVal = v;
+                outerPos = p;
+            }
+        }
+        int ox = Point2.x(outerPos), oy = Point2.y(outerPos);
+        int outletPos = -1;
+        // grid spacing (3) first, then the remaining distances within bridge range
+        IntSeq distances = new IntSeq();
+        if (range >= 3) distances.add(3);
+        for (int d = 1; d <= range; d++) if (d != 3) distances.add(d);
+        search:
+        for (int side = 0; side <= 2; side++) {
+            for (int sign : side == 0 ? new int[]{1} : new int[]{1, -1}) {
+                for (int di = 0; di < distances.size; di++) {
+                    int dist = distances.get(di);
+                    int cx = ox + direction.p.x * dist + direction.p.y * side * sign;
+                    int cy = oy + direction.p.y * dist + direction.p.x * side * sign;
+                    if (Vars.world.tile(cx, cy) == null || !grid.canPlace(bridge, cx, cy, 0)) continue;
+                    // a sideways outlet must still be in line with something to link from
+                    if (side != 0 && !hasAlignedNode(nodes, cx, cy, range)) continue;
+                    outletPos = Point2.pack(cx, cy);
+                    break search;
+                }
+            }
+        }
+        if (outletPos == -1) {
+            Log.warn("[AutoDrill] BridgeDrill: no free outlet tile toward @", direction);
+            return;
+        }
+        nodes.add(outletPos);
+
+        // Existing bridges of our team near the patch can also take items.
+        IntSet roots = new IntSet();
+        roots.add(outletPos);
+        addExistingBridges(nodes, roots, team, range);
+
+        // --- Phase 4: route the bridge network (BFS from the outlet) ---
+        // Bridges hop over anything, so the graph links any two nodes in line within
+        // range. BFS gives each node the fewest-hop route to an outlet; nodes it cannot
+        // reach are dropped instead of being placed as dead ends.
+        IntIntMap parent = new IntIntMap();
+        IntIntMap depth = new IntIntMap();
+        Queue<Integer> queue = new Queue<>();
+        for (IntSet.IntSetIterator it = new IntSet.IntSetIterator(roots); it.hasNext; ) {
+            int r = it.next();
+            depth.put(r, 0);
+            queue.addLast(r);
+        }
+        while (!queue.isEmpty()) {
+            int cur = queue.removeFirst();
+            int cx = Point2.x(cur), cy = Point2.y(cur);
+            int curDepth = depth.get(cur, 0);
+            for (Direction dir : Direction.values()) {
+                // nearest node first: shorter links, more regular layout
+                for (int dist = 1; dist <= range; dist++) {
+                    int n = Point2.pack(cx + dir.p.x * dist, cy + dir.p.y * dist);
+                    if (!nodes.contains(n) || depth.containsKey(n)) continue;
+                    depth.put(n, curDepth + 1);
+                    parent.put(n, cur);
+                    queue.addLast(n);
+                }
+            }
+        }
+
+        // --- Phase 5: keep drills that reach an outlet, and only the bridges they use ---
+        // A linked bridge refuses items coming from the side it links toward (ItemBridge.checkAccept),
+        // so a drill's output bridge must not link across that drill. The BFS parent ignores drills,
+        // so each output gets a parent (any reached node with a lower depth, which keeps the network
+        // acyclic) whose direction is allowed for every drill that feeds it.
+        Seq<BuildPlan> allPlans = new Seq<>();
+        IntMap<IntSeq> blockedDirs = new IntMap<>(); // output node -> directions toward the drills it serves
+        int dropped = 0;
+        for (BuildPlan dp : drillPlans) {
+            IntSeq outputs = drillOutputs.get(dp);
+            int best = -1, bestDepth = Integer.MAX_VALUE, bestParent = -1;
+            for (int i = 0; i < outputs.size; i++) {
+                int o = outputs.get(i);
+                int d = depth.get(o, -1);
+                if (d < 0 || d >= bestDepth || roots.contains(o)) continue;
+                int toDrill = directionToward(o, dp, drill);
+                int p = findParent(o, toDrill, blockedDirs.get(o), nodes, depth, parent.get(o, -1), range);
+                if (p == -1) continue;
+                best = o;
+                bestDepth = d;
+                bestParent = p;
+            }
+            if (best == -1) {
+                dropped++;
+                continue;
+            }
+            allPlans.add(dp);
+            parent.put(best, bestParent);
+            IntSeq blocked = blockedDirs.get(best);
+            if (blocked == null) blockedDirs.put(best, blocked = new IntSeq());
+            int toDrill = directionToward(best, dp, drill);
+            if (toDrill != -1 && !blocked.contains(toDrill)) blocked.add(toDrill);
+        }
+
+        // Collect the bridges along each kept drill's route; existing bridges are roots but are not re-placed
+        IntSet used = new IntSet();
+        for (IntMap.Entry<IntSeq> e : blockedDirs) {
+            for (int p = e.key; p != -1; p = parent.get(p, -1)) {
+                if (roots.contains(p)) {
+                    if (p == outletPos) used.add(p);
+                    break;
+                }
+                if (!used.add(p)) break; // rest of this route is already collected
+            }
+        }
+        if (allPlans.isEmpty()) {
+            Log.warn("[AutoDrill] BridgeDrill: no drill could be connected to an outlet");
+            return;
+        }
+
+        // Bridges closest to the outlet first, matching the original build order.
+        IntSeq usedSorted = new IntSet.IntSetIterator(used).toArray();
+        usedSorted.sort();
+        Seq<Integer> order = new Seq<>();
+        for (int i = 0; i < usedSorted.size; i++) order.add(usedSorted.get(i));
+        order.sort(p -> depth.get(p, 0));
+
+        for (int p : order) {
+            if (roots.contains(p) && p != outletPos) continue; // existing bridge, leave as is
+            int x = Point2.x(p), y = Point2.y(p);
+            Point2 config;
+            if (p == outletPos) {
+                config = new Point2();
+            } else {
+                int target = parent.get(p);
+                config = new Point2(Point2.x(target) - x, Point2.y(target) - y);
+            }
+            BuildPlan plan = new BuildPlan(x, y, 0, Blocks.itemBridge, config);
+            if (!grid.tryAdd(plan, allPlans) && Util.DEBUG) {
+                Log.info("[AutoDrill] BridgeDrill: bridge at (" + x + "," + y + ") became blocked");
+            }
+        }
+
+        // --- Commit phase ---
+        Util.commitPlans(allPlans);
+
+        if (Util.DEBUG) {
+            Log.info("[AutoDrill] BridgeDrill: committed " + allPlans.size + " plans, dropped "
+                + dropped + " unreachable drills");
+        }
+    }
+
+    /**
+     * Picks what output node [o] should link to: its BFS parent when allowed, otherwise any reached node
+     * in line and in range with a lower depth. A link may not point toward [toDrill] or any [blocked] direction.
+     * @return the parent position, or -1 if there is none
+     */
+    private static int findParent(int o, int toDrill, IntSeq blocked, IntSet nodes, IntIntMap depth, int current, int range) {
+        int ox = Point2.x(o), oy = Point2.y(o);
+        int oDepth = depth.get(o, 0);
+        if (current != -1) {
+            int dir = directionOf(Point2.x(current) - ox, Point2.y(current) - oy);
+            if (dir != toDrill && (blocked == null || !blocked.contains(dir))) return current;
+            if (blocked != null && !blocked.isEmpty()) return -1; // already serving a drill, its link is settled
+        }
+        int best = -1, bestDepth = Integer.MAX_VALUE;
+        for (Direction dir : Direction.values()) {
+            int d = directionOf(dir.p.x, dir.p.y);
+            if (d == toDrill || (blocked != null && blocked.contains(d))) continue;
+            for (int dist = 1; dist <= range; dist++) {
+                int n = Point2.pack(ox + dir.p.x * dist, oy + dir.p.y * dist);
+                if (!nodes.contains(n)) continue;
+                int nd = depth.get(n, -1);
+                if (nd >= 0 && nd < oDepth && nd < bestDepth) {
+                    best = n;
+                    bestDepth = nd;
+                }
+            }
+        }
+        return best;
+    }
+
+    /** Direction (0 right, 1 up, 2 left, 3 down, like Building.relativeTo) from bridge [pos] to the adjacent drill [dp], -1 if not adjacent on a side. */
+    private static int directionToward(int pos, BuildPlan dp, Drill drill) {
+        int x = Point2.x(pos), y = Point2.y(pos);
+        int min = -(drill.size - 1) / 2;
+        int minX = dp.x + min, minY = dp.y + min, maxX = minX + drill.size - 1, maxY = minY + drill.size - 1;
+        boolean inX = x >= minX && x <= maxX, inY = y >= minY && y <= maxY;
+        if (inY && x == minX - 1) return 0;
+        if (inX && y == minY - 1) return 1;
+        if (inY && x == maxX + 1) return 2;
+        if (inX && y == maxY + 1) return 3;
+        return -1;
+    }
+
+    private static int directionOf(int dx, int dy) {
+        if (dx > 0 && dy == 0) return 0;
+        if (dy > 0 && dx == 0) return 1;
+        if (dx < 0 && dy == 0) return 2;
+        if (dy < 0 && dx == 0) return 3;
+        return -1;
+    }
+
+    private static boolean hasAlignedNode(IntSet nodes, int x, int y, int range) {
+        for (Direction dir : Direction.values()) {
+            for (int dist = 1; dist <= range; dist++) {
+                if (nodes.contains(Point2.pack(x + dir.p.x * dist, y + dir.p.y * dist))) return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Add item bridges of our team that sit in line with, and in range of, a
+     * candidate node. They become extra roots: new bridges may link into them,
+     * as the original mod did, but they are never reconfigured.
+     */
+    private static void addExistingBridges(IntSet nodes, IntSet roots, Team team, int range) {
+        IntSeq candidates = new IntSet.IntSetIterator(nodes).toArray();
+        for (int i = 0; i < candidates.size; i++) {
+            int p = candidates.get(i);
+            int x = Point2.x(p), y = Point2.y(p);
+            for (Direction dir : Direction.values()) {
+                for (int dist = 1; dist <= range; dist++) {
+                    Tile t = Vars.world.tile(x + dir.p.x * dist, y + dir.p.y * dist);
+                    if (t == null || t.build == null) continue;
+                    if (t.block() == Blocks.itemBridge && t.build.team == team && t.build.tile == t) {
+                        nodes.add(t.pos());
+                        roots.add(t.pos());
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean isDrillTile(Tile tile) {
+        short x = tile.x;
+        short y = tile.y;
+
+        switch (x % 6) {
+            case 0:
+            case 2:
+                if ((y - 1) % 6 == 0) return true;
+                break;
+            case 1:
+                if ((y - 3) % 6 == 0 || (y - 3) % 6 == 2) return true;
+                break;
+            case 3:
+            case 5:
+                if ((y - 4) % 6 == 0) return true;
+                break;
+            case 4:
+                if ((y) % 6 == 0 || (y) % 6 == 2) return true;
+                break;
+        }
+
+        return false;
+    }
+
+    private static boolean isBridgeTile(Tile tile) {
+        short x = tile.x;
+        short y = tile.y;
+
+        return x % 3 == 0 && y % 3 == 0;
+    }
+}

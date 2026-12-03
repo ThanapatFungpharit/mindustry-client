@@ -493,6 +493,21 @@ public class SettingsMenuDialog extends BaseDialog{
         client.checkPref("alwaysshowteams", false);
         client.checkPref("playerliststyle", true);
 
+        client.category("autodrill");
+        client.sliderPref("autodrill-mechanical-max-tiles", 200, 25, 500, 25, String::valueOf);
+        client.sliderPref("autodrill-mechanical-min-ores", 1, 1, 4, 1, String::valueOf);
+        client.sliderPref("autodrill-pneumatic-max-tiles", 150, 25, 500, 25, String::valueOf);
+        client.sliderPref("autodrill-pneumatic-min-ores", 2, 1, 4, 1, String::valueOf);
+        client.sliderPref("autodrill-laser-max-tiles", 100, 25, 500, 25, String::valueOf);
+        client.sliderPref("autodrill-laser-min-ores", 5, 1, 9, 1, String::valueOf);
+        client.sliderPref("autodrill-airblast-max-tiles", 100, 25, 500, 25, String::valueOf);
+        client.sliderPref("autodrill-airblast-min-ores", 9, 1, 16, 1, String::valueOf);
+        client.sliderPref("autodrill-optimization-quality", 2, 1, 10, 1, String::valueOf);
+        client.checkPref("autodrill-place-water-extractors", true);
+        client.sliderPref("autodrill-tile-max-tiles", 300, 25, 1000, 25, String::valueOf);
+        client.sliderPref("autodrill-tile-min-efficiency", 50, 0, 100, 5, i -> i + "%");
+        client.checkPref("autodrill-tile-power-nodes", true);
+
         client.category("misc");
         client.updatePref();
         client.textPref("keybind1shiftcommand", "");

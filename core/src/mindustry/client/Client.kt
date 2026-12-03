@@ -47,6 +47,7 @@ object Client {
     fun initialize() {
         mainExecutor.execute(::setupCommands)
         AutoTransfer.init()
+        mindustry.client.autodrill.AutoDrill.init()
         ClientLogic()
         Server // Force the init block to be run
         CustomMode // Force the init block to be run
@@ -88,6 +89,7 @@ object Client {
         Navigation.draw()
         Spectate.draw()
         autoTransfer.draw()
+        mindustry.client.autodrill.AutoDrill.draw()
 
         // Spawn path
         if (spawnTime < 0 && spawner.spawns.size < 50) { // FINISHME: Repetitive code, squash down
