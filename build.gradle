@@ -202,8 +202,8 @@ allprojects{
     }
 
     tasks.withType(JavaCompile){
-        targetCompatibility = JavaVersion.VERSION_17
-        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_25
+        sourceCompatibility = JavaVersion.VERSION_25
         options.encoding = "UTF-8"
         options.compilerArgs += ["-Xmaxerrs", "5000", "-Xlint:deprecation"]
         dependsOn clearCache
@@ -223,8 +223,8 @@ allprojects{
 
 configure(project(":annotations")){
     tasks.withType(JavaCompile){
-        targetCompatibility = JavaVersion.VERSION_17
-        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_25
+        sourceCompatibility = JavaVersion.VERSION_25
         options.fork = true
 
         options.compilerArgs.addAll([
@@ -248,13 +248,13 @@ configure(project(":annotations")){
 //compile with java 8 compatibility for everything except the annotation project
 configure(subprojects - project(":annotations") - project(":tests")){
     tasks.withType(JavaCompile){
-        options.compilerArgs.addAll(['--release', '17'])
+        options.compilerArgs.addAll(['--release', '25'])
     }
 
     tasks.withType(Javadoc).configureEach {
         options{
             addStringOption('Xdoclint:none', '-quiet')
-            addStringOption('-release', '17')
+            addStringOption('-release', '25')
             encoding('UTF-8')
         }
     }
@@ -290,8 +290,8 @@ project(":core"){
 
     kapt{
         javacOptions{
-            option("-source", "17")
-            option("-target", "17")
+            option("-source", "25")
+            option("-target", "25")
         }
     }
 
@@ -391,14 +391,14 @@ project(":core"){
 //        showProcessorStats = true
         keepJavacAnnotationProcessors = true
         javacOptions{
-            option("-source", "17")
-            option("-target", "17")
+            option("-source", "25")
+            option("-target", "25")
         }
     }
 
     kotlin.compilerOptions {
-        jvmTarget = JvmTarget.JVM_17
-        freeCompilerArgs.add("-Xjdk-release=17")
+        jvmTarget = JvmTarget.JVM_25
+        freeCompilerArgs.add("-Xjdk-release=25")
     }
 
     tasks.withType(KaptWithoutKotlincTask.class).configureEach {
@@ -501,9 +501,9 @@ project(":tests"){
     }
 
     tasks.withType(JavaCompile){
-        targetCompatibility = JavaVersion.VERSION_17
-        sourceCompatibility = JavaVersion.VERSION_17
-        options.compilerArgs.addAll(['--release', '17'])
+        targetCompatibility = JavaVersion.VERSION_25
+        sourceCompatibility = JavaVersion.VERSION_25
+        options.compilerArgs.addAll(['--release', '25'])
     }
 
     test{
@@ -519,8 +519,8 @@ project(":tests"){
     }
 
     kotlin.compilerOptions {
-        jvmTarget = JvmTarget.JVM_17
-        freeCompilerArgs.add("-Xjdk-release=17")
+        jvmTarget = JvmTarget.JVM_25
+        freeCompilerArgs.add("-Xjdk-release=25")
     }
 }
 
@@ -528,8 +528,8 @@ project(":tools"){
     apply plugin: "kotlin"
 
     kotlin.compilerOptions {
-        jvmTarget = JvmTarget.JVM_17
-        freeCompilerArgs.add("-Xjdk-release=17")
+        jvmTarget = JvmTarget.JVM_25
+        freeCompilerArgs.add("-Xjdk-release=25")
     }
 
     dependencies{
@@ -552,8 +552,8 @@ configure(project(":annotations")){
     apply plugin: "kotlin"
 
     tasks.withType(JavaCompile){
-        targetCompatibility = 17
-        sourceCompatibility = 17
+        targetCompatibility = 25
+        sourceCompatibility = 25
     }
 
     dependencies{
