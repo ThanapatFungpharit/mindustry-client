@@ -48,6 +48,7 @@ object Client {
         mainExecutor.execute(::setupCommands)
         AutoTransfer.init()
         mindustry.client.autodrill.AutoDrill.init()
+        mindustry.client.scheme.SchemeVars.init()
         ClientLogic()
         Server // Force the init block to be run
         CustomMode // Force the init block to be run

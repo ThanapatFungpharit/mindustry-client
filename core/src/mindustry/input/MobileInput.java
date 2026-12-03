@@ -463,7 +463,7 @@ public class MobileInput extends InputHandler implements GestureListener{
     }
 
     @Override
-    protected void drawPlan(BuildPlan plan){
+    public void drawPlan(BuildPlan plan){
         if(plan.tile() == null) return;
         bplan.animScale = plan.animScale = Mathf.lerpDelta(plan.animScale, 1f, 0.1f);
 

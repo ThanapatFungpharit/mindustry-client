@@ -22,6 +22,7 @@ import mindustry.ai.types.*;
 import mindustry.client.*;
 import mindustry.client.antigrief.*;
 import mindustry.client.autodrill.*;
+import mindustry.client.scheme.*;
 import mindustry.client.communication.*;
 import mindustry.client.navigation.*;
 import mindustry.client.navigation.waypoints.*;
@@ -219,11 +220,13 @@ public class DesktopInput extends InputHandler{
             }
         }
 
+        SchemeInput.drawTop();
         Draw.reset();
     }
 
     @Override
     public void drawBottom(){
+        if(SchemeInput.drawBottom()) return;
         int cursorX = tileX(input.mouseX());
         int cursorY = tileY(input.mouseY());
 
@@ -466,11 +469,15 @@ public class DesktopInput extends InputHandler{
         if(!scene.hasField() && !scene.hasDialog()){
             if(input.keyTap(Binding.debugHitboxes)) Core.settings.toggle("drawhitboxes");
 
-            if(input.keyTap(Binding.teleportCursor) && (state.rules.editor || state.rules.infiniteResources) && !net.client()){
-                if(player.dead()){
-                    camera.position.set(input.mouseWorld());
-                }else{
-                    player.unit().set(input.mouseWorld());
+            if(input.keyTap(Binding.teleportCursor)){
+                if((state.rules.editor || state.rules.infiniteResources) && !net.client()){
+                    if(player.dead()){
+                        camera.position.set(input.mouseWorld());
+                    }else{
+                        player.unit().set(input.mouseWorld());
+                    }
+                }else if(SchemeVars.loaded && !SchemeVars.admins.isRestricted(mindustry.client.scheme.tools.DisabledTools.TELEPORT)){
+                    SchemeVars.admins.teleport(); // scheme admin teleport (servers / when vanilla teleport isn't allowed)
                 }
             }
 
@@ -804,7 +811,7 @@ public class DesktopInput extends InputHandler{
 
         if(!player.dead() && !state.isPaused() && !locked){
             boolean ignoreKeys = scene.hasField() || (commandMode && selectedUnits.any() && input.keyDown(Binding.selectUnitTypeModifier));
-            updateMovement(player.unit(), ignoreKeys);
+            if(!SchemeInput.updateAI(ignoreKeys)) updateMovement(player.unit(), ignoreKeys);
             if(!ignoreKeys && Core.input.keyTap(Binding.respawn) && !scene.hasDialog()){
                 controlledType = null;
                 recentRespawnTimer = 1f;
@@ -915,6 +922,8 @@ public class DesktopInput extends InputHandler{
                 changedCursor = false;
             }
         }
+
+        SchemeInput.update();
     }
 
     @Override
@@ -1113,7 +1122,7 @@ public class DesktopInput extends InputHandler{
                     isFreezeQueueing, Core.input.keyDown(Binding.forcePlaceModifier), isFreezeQueueing);
                 temp.clear();
                 movedPlan = true;
-            }else if(isPlacing()){
+            }else if(isPlacing() && !SchemeInput.capturesPlacement()){
                 selectX = cursorX;
                 selectY = cursorY;
                 lastLineX = cursorX;

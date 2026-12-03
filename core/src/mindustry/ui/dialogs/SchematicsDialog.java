@@ -308,6 +308,15 @@ public class SchematicsDialog extends BaseDialog{
 
     Interval timer = new Interval();
     String clipboard;
+    /** Adds an externally created schematic (e.g. from the image parser) and shows it. */
+    public void imported(Schematic s){
+        s.removeSteamID();
+        schematics.add(s);
+        setup();
+        checkTags(s);
+        showInfo(s);
+    }
+
     public void showImport(){
         BaseDialog dialog = new BaseDialog("@editor.import");
         dialog.cont.pane(p -> {
@@ -359,6 +368,11 @@ public class SchematicsDialog extends BaseDialog{
                     }
 
                     setup();
+                })).marginLeft(12f);
+                t.row();
+                t.button("@scheme.importimage", Icon.image, style, () -> FileChooser.open("png").submit(file -> {
+                    dialog.hide();
+                    mindustry.client.scheme.SchemeVars.parser.show(file);
                 })).marginLeft(12f);
                 t.row();
                 if(steam){

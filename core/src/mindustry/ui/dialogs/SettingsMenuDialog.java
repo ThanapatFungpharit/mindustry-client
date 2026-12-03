@@ -508,6 +508,9 @@ public class SettingsMenuDialog extends BaseDialog{
         client.sliderPref("autodrill-tile-min-efficiency", 50, 0, 100, 5, i -> i + "%");
         client.checkPref("autodrill-tile-power-nodes", true);
 
+        client.category("scheme");
+        client.checkPref("schemetools", true);
+
         client.category("misc");
         client.updatePref();
         client.textPref("keybind1shiftcommand", "");

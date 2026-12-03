@@ -2073,7 +2073,7 @@ public abstract class InputHandler implements InputProcessor, GestureListener{
         Draw.reset();
     }
 
-    protected void drawPlan(BuildPlan plan){
+    public void drawPlan(BuildPlan plan){
         drawPlan(plan, plan.cachedValid = validPlace(plan.x, plan.y, plan.block, plan.rotation));
     }
 
@@ -2112,6 +2112,7 @@ public abstract class InputHandler implements InputProcessor, GestureListener{
 
     /** Remove everything from the queue in a selection. */
     protected void removeSelection(int x1, int y1, int x2, int y2, boolean flush, int maxLength, boolean freeze){
+        if(mindustry.client.scheme.SchemeVars.loaded) mindustry.client.scheme.SchemeVars.build.save(x1, y1, x2, y2, maxLength); // for "return removed"
         NormalizeResult result = Placement.normalizeArea(x1, y1, x2, y2, rotation, false, maxLength);
         for(int x = 0; x <= Math.abs(result.x2 - result.x); x++){
             for(int y = 0; y <= Math.abs(result.y2 - result.y); y++){
@@ -2280,7 +2281,7 @@ public abstract class InputHandler implements InputProcessor, GestureListener{
         }
     }
 
-    protected void updateLine(int x1, int y1, int x2, int y2){
+    public void updateLine(int x1, int y1, int x2, int y2){
         linePlans.clear();
         if(block.group == BlockGroup.walls && Core.input.shift()) updateWallLine(x1, y1, x2, y2);
         else
@@ -2303,7 +2304,7 @@ public abstract class InputHandler implements InputProcessor, GestureListener{
         }
     }
 
-    protected void updateLine(int x1, int y1){
+    public void updateLine(int x1, int y1){
         updateLine(x1, y1, tileX(getMouseX()), tileY(getMouseY()));
     }
 

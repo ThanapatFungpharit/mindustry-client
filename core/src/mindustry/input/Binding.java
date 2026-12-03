@@ -178,7 +178,12 @@ public class Binding{
     assistPlayerCursor = KeyBind.add("assist_player_cursor", KeyCode.mouseLeft, KeyCode.controlLeft),
     assistPlayerBuildpath = KeyBind.add("assist_player_buildpath", KeyCode.mouseLeft, KeyCode.controlLeft, KeyCode.altLeft),
     assistPlayerFreemove = KeyBind.add("assist_player_freemove", KeyCode.mouseLeft, KeyCode.shiftLeft, KeyCode.altLeft),
-    runJS = KeyBind.add("run_js", KeyCode.u)
+    runJS = KeyBind.add("run_js", KeyCode.u),
+
+    //Scheme tools. Menus and dialogs are on the scheme HUD buttons; only cursor/immediate actions get keys.
+    //Teleport uses teleport_cursor and despawn uses respawn (V) from the vanilla bindings above.
+    schemeReturnRemoved = KeyBind.add("scheme_return_removed", KeyCode.n, "scheme"),
+    schemeDeletePlayer = KeyBind.add("scheme_delete_player", KeyCode.unset)
     ;
 
     //dummy static class initializer
