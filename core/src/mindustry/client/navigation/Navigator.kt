@@ -140,6 +140,16 @@ abstract class Navigator {
         return ret
     }
 
+    /**
+     * A path for a unit other than the main player's (helper bots), around the given [obstacles]. Unlike [navigate] it
+     * never moves the main player. Client thread only: the search state is shared with [navigate].
+     */
+    fun findPathFor(start: Vec2, end: Vec2, obstacles: Seq<Circle>, blocked: (Int, Int) -> Boolean): Array<PositionWaypoint> {
+        start.clamp(0f, 0f, world.unitWidth().toFloat(), world.unitHeight().toFloat())
+        end.clamp(0f, 0f, world.unitWidth().toFloat(), world.unitHeight().toFloat())
+        return findPath(start, end, obstacles, world.unitWidth().toFloat(), world.unitHeight().toFloat()) { x, y -> blocked(x, y) }
+    }
+
     protected fun interface Int2P {
         operator fun invoke(x: Int, y: Int) : Boolean
     }

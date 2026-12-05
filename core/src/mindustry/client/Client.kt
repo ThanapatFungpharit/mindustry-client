@@ -53,6 +53,7 @@ object Client {
         CombatOverlays.init()
         mindustry.client.autodrill.AutoDrill.init()
         mindustry.client.scheme.SchemeVars.init()
+        mindustry.client.multiclient.MultiClient.init()
         ClientLogic()
         Server // Force the init block to be run
         CustomMode // Force the init block to be run
@@ -79,6 +80,7 @@ object Client {
         BoulderBreaker.update()
         DeathRecall.update()
         CoreRates.update()
+        mindustry.client.multiclient.MultiClient.update()
 
         // Ratelimit reset handling
         if (ratelimitRemaining != ratelimitMax && (!net.client() || timer.get(3, ratelimitSeconds * 60F))) ratelimitRemaining = ratelimitMax
@@ -101,6 +103,7 @@ object Client {
         OverloadAlarm.draw()
         DeathRecall.draw()
         mindustry.client.autodrill.AutoDrill.draw()
+        mindustry.client.multiclient.MultiClient.draw()
 
         // Spawn path
         if (spawnTime < 0 && spawner.spawns.size < 50) { // FINISHME: Repetitive code, squash down

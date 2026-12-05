@@ -782,6 +782,42 @@ fun setupCommands() {
 
     // Special commands
 
+    register("bots [action] [arg]", "client.command.bots.description".bundle()) { args, player ->
+        val action = args.getOrNull(0)?.lowercase() ?: "list"
+        val arg = args.getOrNull(1)
+        when (action) {
+            "spawn", "add" -> mindustry.client.multiclient.MultiClient.spawn(arg?.toIntOrNull() ?: 1)?.let { player.sendMessage(it) }
+            "remove" -> if (arg == null || arg == "all") mindustry.client.multiclient.MultiClient.removeAll() else mindustry.client.multiclient.MultiClient.remove(arg.toIntOrNull() ?: 1)
+            "mode" -> {
+                val mode = mindustry.client.multiclient.MultiClient.Mode.entries.find { it.name.equals(arg, true) }
+                if (mode == null) player.sendMessage(Core.bundle.format("client.multiclient.modes", mindustry.client.multiclient.MultiClient.Mode.entries.joinToString { it.name.lowercase() }))
+                else {
+                    mindustry.client.multiclient.MultiClient.mode = mode
+                    player.sendMessage(Core.bundle.format("client.multiclient.mode", mode.name.lowercase()))
+                }
+            }
+            "unit" -> {
+                val switcher = mindustry.client.multiclient.UnitSwitcher
+                val choice = when (arg?.lowercase()) {
+                    null -> null
+                    "keep", "off" -> mindustry.client.multiclient.UnitSwitcher.Choice.Keep
+                    "core" -> mindustry.client.multiclient.UnitSwitcher.Choice.Core
+                    "copy" -> mindustry.client.multiclient.UnitSwitcher.Choice.Copy
+                    else -> switcher.parseType(arg)?.let { mindustry.client.multiclient.UnitSwitcher.Choice.Type(it) }
+                }
+                if (arg != null && choice == null) player.sendMessage(Core.bundle.format("client.multiclient.unit.unknown", arg))
+                else {
+                    if (choice != null) switcher.choice = choice
+                    if (!state.rules.possessionAllowed && switcher.choice is mindustry.client.multiclient.UnitSwitcher.Choice.Type)
+                        player.sendMessage(Core.bundle.get("client.multiclient.unit.nopossession"))
+                    player.sendMessage(switcher.describe())
+                }
+            }
+            "prefix" -> if (arg.isNullOrBlank()) player.sendMessage(Core.settings.getString("multiclient-prefix", "Helper")) else Core.settings.put("multiclient-prefix", arg)
+            else -> player.sendMessage(mindustry.client.multiclient.MultiClient.describe())
+        }
+    }
+
     register("seer", "client.command.seer.description".bundle()) { _, player ->
         if (!Core.settings.getBool("seer-enabled")) {
             player.sendMessage(Core.bundle.get("client.command.seer.disabled"))

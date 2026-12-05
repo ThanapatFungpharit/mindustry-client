@@ -443,6 +443,9 @@ public class SettingsMenuDialog extends BaseDialog{
         client.checkPref("returnonmove", false);
         client.checkPref("nostrafepenalty", false);
         client.checkPref("decreasedrift", false);
+        client.sliderPref("multiclient-max", 6, 1, 16, String::valueOf); // Client related: multi-client bots
+        client.checkPref("multiclient-rebuild", true);
+        client.checkPref("multiclient-debug", false);
         client.checkPref("zerodrift", false);
         client.checkPref("fastrespawn", false);
 

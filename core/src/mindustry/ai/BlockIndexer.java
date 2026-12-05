@@ -608,6 +608,22 @@ public class BlockIndexer{
         return findClosestWallOre(unit.x, unit.y, item);
     }
 
+    /** Client related: calls cons with the position of every tile of this ore (floor ores and/or wall ores). */
+    public void eachOre(Item item, boolean floor, boolean walls, Intc cons){
+        if(floor) eachOre(ores, item, cons);
+        if(walls) eachOre(wallOres, item, cons);
+    }
+
+    private void eachOre(IntSeq[][][] index, Item item, Intc cons){
+        if(index == null || item.id >= index.length || index[item.id] == null) return;
+        for(var column : index[item.id]){
+            for(var arr : column){
+                if(arr == null) continue;
+                for(int i = 0; i < arr.size; i++) cons.get(arr.items[i]);
+            }
+        }
+    }
+
     /** I'm too lazy to make a proper method to find either wall or ore or both, so I'm doing this instead. */
     public Tile findClosestMineableOre(Unit unit, Item item){
         if (!unit.type.mineWalls) return findClosestOre(unit, item);
