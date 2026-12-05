@@ -23,8 +23,34 @@ import mindustry.world.blocks.storage.Unloader.*
 import mindustry.world.consumers.*
 import kotlin.math.*
 
-/** An auto transfer setup based on Ferlern/extended-ui */
-class AutoTransfer {
+/**
+ * An auto transfer setup based on Ferlern/extended-ui. [actor] is whose unit does the transfers: the main player by default,
+ * or a helper bot, which runs its own copy with its own unit, connection and rate limit.
+ */
+class AutoTransfer(private val actor: Actor = Actor.Local) {
+    /** Who transfers: their unit, and how their actions reach the server. */
+    interface Actor {
+        /** The unit doing the transfers, or null when there is none. */
+        fun unit(): mindustry.gen.Unit?
+        fun transferInventory(build: Building)
+        fun requestItem(build: Building, item: Item, amount: Int)
+        /** Whether an action can be sent without hitting the server's rate limit. */
+        fun canAct(): Boolean
+        /** Whether this is the main player, whose own navigation (e.g. [MinePath]) affects transfers. */
+        val local: Boolean get() = false
+
+        object Local : Actor {
+            override fun unit(): mindustry.gen.Unit? = player.unit()
+            override fun transferInventory(build: Building) = Call.transferInventory(player, build)
+            override fun requestItem(build: Building, item: Item, amount: Int) = Call.requestItem(player, build, item, amount)
+            override fun canAct() = ratelimitRemaining > 1 // Leave one config for other stuff
+            override val local get() = true
+        }
+    }
+
+    /** The acting unit; only used while it exists (checked at the start of [update]). */
+    private val me: mindustry.gen.Unit get() = actor.unit()!!
+
     companion object Settings {
         // All of these settings (aside from debug) are overwritten on init()
         @JvmField var enabled = false
@@ -52,8 +78,16 @@ class AutoTransfer {
         private const val HORIZON_CYCLES = 3F
         private const val RATE_SMOOTHING = 0.3F
         private const val MIN_SAMPLES: Byte = 3
+        /** Minimum ticks between consumption samples, scans are more frequent than this */
+        private const val MIN_SAMPLE_TICKS = 60F
         /** Ticks before consumption data of buildings that haven't been seen is dropped */
         private const val TRACKER_TTL = 60F * 60F
+        /** Extra spacing between deposits on top of the server's cooldown, to absorb network jitter */
+        private const val DEPOSIT_MARGIN_MS = 80L
+        /** Give up waiting for the server to update our inventory after this long (lost packet, refused request) */
+        private const val RESPONSE_TIMEOUT_MS = 1000L
+        /** Ticks between taking items and depositing them while draining */
+        private const val DRAIN_DEPOSIT_DELAY = 30F
 
         fun init() {
             // Main settings
@@ -61,7 +95,7 @@ class AutoTransfer {
             fromCores = Core.settings.getBool("autotransfer-fromcores", true)
             fromContainers = Core.settings.getBool("autotransfer-fromcontainers", true)
             minCoreItems = Core.settings.getInt("autotransfer-mincoreitems", 100)
-            delay = Core.settings.getFloat("autotransfer-transferdelay", 60F)
+            delay = Core.settings.getFloat("autotransfer-transferdelay", 10F) // Ticks between scans, actions are paced by the server's deposit cooldown
             minTransferTotal = Core.settings.getInt("autotransfer-mintransfertotal", 10)
             minTransfer = Core.settings.getInt("autotransfer-mintransfer", 2)
             satisfiedFill = Core.settings.getInt("autotransfer-satisfiedpercent", 60).coerceIn(0, 100) / 100F
@@ -84,6 +118,10 @@ class AutoTransfer {
     val dpsCounts = FloatArray(content.items().size)
     var core: Building? = null
     var justTransferred = false
+    private var lastDeposit = 0L
+    private var waitUntil = 0L
+    private var waitItem: Item? = null
+    private var waitAmount = 0
 
     /** A single (building, item) need found during the last scan. Pooled to avoid creating garbage every scan. */
     private class Demand {
@@ -96,7 +134,6 @@ class AutoTransfer {
     }
     private val demands = Seq<Demand>()
     private var demandCount = 0
-    private val depositOrder = Seq<Demand>()
 
     /** Observed item levels of a building over time, used to estimate how fast it consumes each item. */
     private class Tracker(val build: Building, slots: Int) {
@@ -114,8 +151,8 @@ class AutoTransfer {
     private val aggregateSlot get() = content.items().size
 
     fun draw() {
-        if (!debug || player.unit().item() == null) return
-        val held = player.unit().item()
+        val held = actor.unit()?.item()
+        if (!debug || held == null) return
         for (i in 0 until demandCount) {
             val d = demands[i]
             if (d.item != held || !d.build.isValid) continue
@@ -131,12 +168,12 @@ class AutoTransfer {
     fun update() {
         if (!enabled) return
         if (state.rules.onlyDepositCore) return
-        if (ratelimitRemaining <= 1) return // Leave one config for other stuff
-        if (player.dead()) return
-        player.unit()?.item() ?: return
+        if (!actor.canAct()) return
+        if (actor.unit()?.takeIf { !it.dead } == null) return
+        if (awaitingServer()) return // Don't act on a stale inventory, that only produces rejected packets
         timer += Time.delta
         if (timer < delay) return
-        timer -= delay
+        timer = 0F // Not -= delay, a lag spike shouldn't cause a burst of actions
         counts.fill(0) // reset needed item counters
         ammoCounts.fill(0)
         scores.fill(0f)
@@ -149,52 +186,81 @@ class AutoTransfer {
         transfer()
     }
 
-    /** Transfers items from core/containers into buildings, most urgent buildings first */
+    /**
+     * Whether the server will accept a deposit right now. It allows 2 deposits per 2 * [itemDepositCooldown][mindustry.game.Rules.itemDepositCooldown]
+     * and rejects the rest (see [InputHandler.transferInventory][mindustry.input.InputHandler.transferInventory]), so we space them out by the cooldown plus a margin for jitter.
+     */
+    private fun canDeposit() = !net.client() || Time.timeSinceMillis(lastDeposit) >= (state.rules.itemDepositCooldown * 1000).toLong() + DEPOSIT_MARGIN_MS
+
+    private fun deposit(build: Building) {
+        actor.transferInventory(build)
+        lastDeposit = Time.millis()
+        awaitStackChange()
+    }
+
+    /** Pause until the server tells us what our inventory is after the action we just sent. */
+    private fun awaitStackChange() {
+        val stack = me.stack
+        waitItem = stack.item
+        waitAmount = stack.amount
+        waitUntil = Time.millis() + RESPONSE_TIMEOUT_MS
+    }
+
+    private fun awaitingServer(): Boolean {
+        if (waitUntil == 0L) return false
+        val stack = me.stack
+        if (stack.item != waitItem || stack.amount != waitAmount || Time.millis() >= waitUntil) {
+            waitUntil = 0L
+            timer = delay // Act on the new inventory right away
+            return false
+        }
+        return true
+    }
+
+    /**
+     * Performs at most one action per call, the most useful one: deposit into the neediest building, return an unneeded item, or take the most needed item.
+     * Called again as soon as the server has answered, so a full refill takes as long as the server's deposit limit allows, without rejected packets.
+     */
     private fun transfer() {
-        core = if (fromCores) player.closestCore() else null
-        if (Navigation.currentlyFollowing is MinePath) { // Only allow autotransfer + minepath when within mineTransferRange
+        core = if (fromCores) me.closestCore() else null
+        if (actor.local && Navigation.currentlyFollowing is MinePath) { // Only allow autotransfer + minepath when within mineTransferRange
             if (core != null && (Navigation.currentlyFollowing as MinePath).tile?.within(core, mineTransferRange - tilesize * 10) != true) return
         } // Ngl this looks spaghetti
 
-        val buildTree = player.team().data().buildingTree ?: return
-        var held = player.unit().stack.amount
+        val buildTree = me.team.data().buildingTree ?: return
+        val unit = me
+        val heldItem = unit.item()
+        val held = unit.stack.amount
 
-        buildTree.intersect(player.x - itemTransferRange, player.y - itemTransferRange, itemTransferRange * 2, itemTransferRange * 2, builds.clear()) // grab all buildings in range
+        buildTree.intersect(me.x - itemTransferRange, me.y - itemTransferRange, itemTransferRange * 2, itemTransferRange * 2, builds.clear()) // grab all buildings in range
 
-        if (fromContainers && (core == null || !player.within(core, itemTransferRange))) core = containers.selectFrom(builds) { it.block is StorageBlock && (item == null || it.items.has(item)) }.min { it -> it.dst(player) }
+        if (fromContainers && (core == null || !me.within(core, itemTransferRange))) core = containers.selectFrom(builds) { it.block is StorageBlock && (item == null || it.items.has(item)) }.min { it -> it.dst(me) }
 
         // Gather what every nearby building needs and how badly it needs it
         val minItems = if (core == null) 0 else if (core is CoreBlock.CoreBuild) minCoreItems else 1 // FINISHME: Is this else 1 right? It seems odd...
-        builds.retainAll { it.block.findConsumer<Consume?> { it is ConsumeItems || it is ConsumeItemFilter || it is ConsumeItemDynamic } != null && it !is NuclearReactorBuild && player.within(it, itemTransferRange) }
+        builds.retainAll { it.block.findConsumer<Consume?> { it is ConsumeItems || it is ConsumeItemFilter || it is ConsumeItemDynamic } != null && it !is NuclearReactorBuild && me.within(it, itemTransferRange) }
             .each { processTransferTarget(it, minItems) }
 
-        // Deposit what we're holding into the buildings that need it most
-        val heldItem = player.unit().item()
-        depositOrder.clear()
-        for (i in 0 until demandCount) {
-            val d = demands[i]
-            if (d.item == heldItem && d.urgency > 0F) depositOrder.add(d)
-        }
-        depositOrder.sort { d -> -d.urgency }
-        for (d in depositOrder) {
-            if (ratelimitRemaining <= 1 || held <= 0) break
-            val remaining = depositIntoBuilding(d.build, held)
-            val deposited = min(held - remaining, d.accepted)
-            held = remaining
-            if (deposited <= 0) continue
-            markDeposited(d.build, d.item)
-            if (!d.requestable) continue
-            val id = d.item.id.toInt() // This demand is (being) satisfied, don't request items for it again
-            if (d.ammo) {
-                ammoCounts[id] -= deposited
-                ammoScores[id] = max(0F, ammoScores[id] - deposited * d.urgency)
-            } else {
-                counts[id] -= deposited
-                scores[id] = max(0F, scores[id] - deposited * d.urgency)
+        // 1. Deposit what we're holding into the building that needs it most
+        if (held > 0) {
+            var best: Demand? = null
+            for (i in 0 until demandCount) {
+                val d = demands[i]
+                if (d.item != heldItem || d.urgency <= 0F || (best != null && d.urgency <= best.urgency)) continue
+                if (!canDepositInto(d.build, heldItem)) continue
+                val accepted = d.build.acceptStack(heldItem, held, unit)
+                if (accepted < min(minTransfer, held)) continue // Not worth a deposit
+                best = d
+            }
+            if (best != null) {
+                if (!canDeposit()) return // Wait for the server's cooldown rather than get rejected
+                markDeposited(best.build, best.item)
+                deposit(best.build)
+                return
             }
         }
 
-        // Pick the item with the highest urgency-weighted demand
+        // 2. Pick the item with the highest urgency-weighted demand
         var bestID = -1
         for (i in counts.indices) {
             if (counts[i] >= minTransferTotal && (bestID == -1 || scores[i] > scores[bestID])) bestID = i
@@ -207,42 +273,47 @@ class AutoTransfer {
 
         val chosen = if (doAmmo) bestAmmoID else bestID
         item = if (chosen == -1) null else content.item(chosen)
-        val need = if (chosen == -1) 0 else if (doAmmo) ammoCounts[chosen] else counts[chosen]
+        val target = item ?: return
+        val source = core ?: return
+        if (!me.within(source, itemTransferRange) || !actor.canAct()) return
 
-        Time.run(delay/2F) {
-            val unit = player.unit() ?: return@run // FINISHME: Should we reset the delay?
-            val target = item
-            val source = core
-            if (target != null && source != null && player.within(source, itemTransferRange) && ratelimitRemaining > 1) {
-                if (held > 0 && target != unit.stack.item && (!net.server() || unit.stack.amount > 0)) Call.transferInventory(player, source)
-                else {
-                    // Only take what the needy buildings can use, and never dip the core below its reserve
-                    val holding = if (target == unit.stack.item) max(held, 0) else 0
-                    var amount = need - holding
-                    if (source is CoreBlock.CoreBuild) amount = min(amount, source.items[target] - minCoreItems)
-                    if (amount >= minTransfer) Call.requestItem(player, source, target, amount)
-                }
-                item = null
-                justTransferred = true
-            } else {
-                timer = delay
-            }
+        // 3. Holding something nobody nearby needs: put it back first
+        if (held > 0 && heldItem != target) {
+            if (source.acceptStack(heldItem, held, unit) <= 0 || !canDeposit()) return
+            deposit(source)
+            justTransferred = true
+            return
         }
+
+        // 4. Take only what the needy buildings can use, and never dip the core below its reserve
+        val need = if (doAmmo) ammoCounts[chosen] else counts[chosen]
+        var amount = min(need, unit.maxAccepted(target))
+        if (source is CoreBlock.CoreBuild) amount = min(amount, source.items[target] - minCoreItems)
+        else amount = min(amount, source.items[target])
+        if (amount < minTransfer) return
+        actor.requestItem(source, target, amount)
+        awaitStackChange()
+        justTransferred = true
     }
+
+    /** Things we never want to put into [build]. */
+    private fun canDepositInto(build: Building, item: Item) =
+        !(item == Items.blastCompound && build.block.findConsumer<ConsumeItems> { it is ConsumeItemExplode } != null) && // Don't explode things
+        build.block.findConsumer<ConsumeItems> { it.booster && it is ConsumeItems && it.items.any { it.item == item } } == null // Don't provide boosters
 
     /** Transfers outputs from blocks into core/containers */
     private fun drain(): Boolean { // FINISHME: Until this class is refactored to have a more generic input output system I'm just gonna copy a lot of code into this function
-        core = player.closestCore() ?: return false
-        val nearCore = player.within(core, itemTransferRange)
+        core = me.closestCore() ?: return false
+        val nearCore = me.within(core, itemTransferRange)
         if (!nearCore) core = null
 
-        val buildTree = player.team().data().buildingTree ?: return false
-        buildTree.intersect(player.x - itemTransferRange, player.y - itemTransferRange, itemTransferRange * 2, itemTransferRange * 2, builds.clear()) // grab all buildings in range
+        val buildTree = me.team.data().buildingTree ?: return false
+        buildTree.intersect(me.x - itemTransferRange, me.y - itemTransferRange, itemTransferRange * 2, itemTransferRange * 2, builds.clear()) // grab all buildings in range
 
         val bestContainers = if (!nearCore && drainToContainers) findDrainDestinations() else emptyArray() // This uses the nearby builds so we do this after the intersect
 
-        val nonContainerBuilds = builds.select { it.block.findConsumer<Consume?> { it is ConsumeItems || it is ConsumeItemFilter || it is ConsumeItemDynamic } != null && it !is NuclearReactorBuild && player.within(it, itemTransferRange) }
-            .sort { b -> -b.acceptStack(player.unit().item(), player.unit().stack.amount, player.unit()).toFloat() }
+        val nonContainerBuilds = builds.select { it.block.findConsumer<Consume?> { it is ConsumeItems || it is ConsumeItemFilter || it is ConsumeItemDynamic } != null && it !is NuclearReactorBuild && me.within(it, itemTransferRange) }
+            .sort { b -> -b.acceptStack(me.item(), me.stack.amount, me).toFloat() }
 
         nonContainerBuilds.each { processTransferTarget(it, 0) }
 
@@ -256,7 +327,7 @@ class AutoTransfer {
         var maxID = -1
         var maxCount = 0
         if (nearCore) { // Draining to core: Drain as much as possible always (without overfilling cores)
-            val playerCap = player.unit().itemCapacity()
+            val playerCap = me.itemCapacity()
             val reasonableCoreLimit = (core!! as CoreBlock.CoreBuild).storageCapacity - 300 - playerCap * 3 // Why is this reasonable? Because it feels right. There is no other reason.
             for (i in counts.indices) {
                 val count = counts[i]
@@ -288,30 +359,31 @@ class AutoTransfer {
         if (maxID == -1) return false // No core/container/factory was found, perform a normal transfer round instead
 
         item = if (counts[maxID] >= minTransferTotal) content.item(maxID) else null
-        if (item == null) return false
+        val drainItem = item ?: return false
 
-        maxCount = maxCount.coerceAtMost(player.unit().maxAccepted(item))
+        maxCount = maxCount.coerceAtMost(me.maxAccepted(drainItem))
         builds.sort { b -> b.items[maxID].toFloat() - b.getMaximumAccepted(item) }.forEach {
-            if (ratelimitRemaining <= 1 || it.items[maxID] < minTransfer || maxCount < minTransfer) return@forEach // No ratelimit left or this building doesn't have enough of the item or the player unit is full
+            if (!actor.canAct() || it.items[maxID] < minTransfer || maxCount < minTransfer) return@forEach // No ratelimit left or this building doesn't have enough of the item or the player unit is full
 
-            Call.requestItem(player, it, item, maxCount)
+            actor.requestItem(it, drainItem, maxCount)
             maxCount -= it.items[maxID]
         }
 
-        Time.run(delay/2F) {
-            if (player.unit() == null) return@run // FINISHME: Should we reset the delay?
+        Time.run(DRAIN_DEPOSIT_DELAY) {
+            if (actor.unit() == null) return@run // FINISHME: Should we reset the delay?
             if (core != null) { // Standard single target drain
-                if (ratelimitRemaining > 1 && (maxCount != player.unit().maxAccepted(item) || maxCount == 0)) { // If theres ratelimit remaining and the player has grabbed anything or if the player is holding something else
+                if (actor.canAct() && (maxCount != me.maxAccepted(item) || maxCount == 0)) { // If theres ratelimit remaining and the player has grabbed anything or if the player is holding something else
                     if (maxCount == 0) { // We're holding something else and we need to dispose of it somehow
                         justTransferred = true // Force an autotransfer next time, draining probably won't fix much
                         timer = delay // Immediately pick up items on the next frame
                     }
-                    if (core!!.getMaximumAccepted(item) > 0) Call.transferInventory(player, core) // Drain to the block
+                    val destination = core
+                    if (destination != null && destination.getMaximumAccepted(drainItem) > 0) actor.transferInventory(destination) // Drain to the block
                 }
             } else { // Drain into (possibly) multiple buildings
                 var held = counts[maxID] // FINISHME: This number will probably be wrong, we should somehow fix this to save ratelimit
                 nonContainerBuilds.forEach {
-                    if (ratelimitRemaining <= 1) return@forEach
+                    if (!actor.canAct()) return@forEach
                     held = depositIntoBuilding(it, held)
                 }
             }
@@ -343,7 +415,7 @@ class AutoTransfer {
         val has = BooleanArray(content.items().size) // We don't really care about these allocations, honestly
         val loadables = arrayOfNulls<Building>(content.items().size) // Array of the most empty container for each item type
         builds.each {
-            if (it.block !is StorageBlock || it.block is CoreBlock || !player.within(it, itemTransferRange)) return@each
+            if (it.block !is StorageBlock || it.block is CoreBlock || !me.within(it, itemTransferRange)) return@each
             has.fill(false)
             for (i in 0 ..< it.proximity.size) { // Returning from a Seq loop creates garbage, using a for i loop solves this
                 val prox = it.proximity[i]
@@ -369,14 +441,11 @@ class AutoTransfer {
 
     /** Attempts to make a deposit. Returns the remaining [held] value. */
     private fun depositIntoBuilding(build: Building, held: Int): Int {
-        if (held <= 0
-        || player.unit().item() == Items.blastCompound && build.block.findConsumer<ConsumeItems> { it is ConsumeItemExplode } != null // Don't explode things
-        || build.block.findConsumer<ConsumeItems> { it.booster && it is ConsumeItems && it.items.any { it.item == player.unit().item()} } != null // Don't provide boosters
-        ) return held
-        val accepted = build.acceptStack(player.unit().item(), player.unit().stack.amount, player.unit())
+        if (held <= 0 || !canDepositInto(build, me.item())) return held
+        val accepted = build.acceptStack(me.item(), me.stack.amount, me)
 
         if (accepted <= 0) return held // FINISHME: Shouldn't we be enforcing minTransfer here too?
-        Call.transferInventory(player, build)
+        actor.transferInventory(build)
         return held - accepted
     }
 
@@ -392,7 +461,7 @@ class AutoTransfer {
                     val id = i.item.id.toInt()
                     val current = build.items[id]
                     val rate = consumptionRate(build, id, current, staticRate(build, i.amount.toFloat()))
-                    val acceptedC = build.acceptStack(i.item, build.getMaximumAccepted(i.item), player.unit())
+                    val acceptedC = build.acceptStack(i.item, build.getMaximumAccepted(i.item), me)
                     if (acceptedC < minTransfer) return@forEach
                     addDemand(build, i.item, acceptedC, urgency(current, build.getMaximumAccepted(i.item), i.amount, rate, active), hasMinItems(i.item, max(i.amount, minItems)))
                 }
@@ -410,7 +479,7 @@ class AutoTransfer {
                     urgency(total, build.block.itemCapacity, 1, rate, active)
                 }
                 content.items().each { i ->
-                    val acceptedC = if (i == Items.blastCompound && build.block.findConsumer<Consume> { it is ConsumeItemExplode } != null) 0 else build.acceptStack(i, Int.MAX_VALUE, player.unit())
+                    val acceptedC = if (i == Items.blastCompound && build.block.findConsumer<Consume> { it is ConsumeItemExplode } != null) 0 else build.acceptStack(i, Int.MAX_VALUE, me)
                     if (acceptedC < minTransfer || !build.block.consumesItem(i)) return@each
                     if (turret != null) addDemand(build, i, acceptedC, urgency, hasMinItems(i), true, getAmmoScore((build.block as ItemTurret).ammoTypes.get(i)))
                     else addDemand(build, i, acceptedC, urgency, hasMinItems(i))
@@ -497,6 +566,10 @@ class AutoTransfer {
         }
         t.seen = Time.time
         val last = t.last[slot]
+        if (last >= 0 && Time.time - t.lastTime[slot] in 0F..<MIN_SAMPLE_TICKS) { // Too soon for a meaningful sample, keep the current estimate
+            val rate = if (t.samples[slot] >= MIN_SAMPLES) t.rate[slot] else fallback
+            return if (rate.isNaN()) 0F else max(rate, 0F)
+        }
         if (last >= 0) {
             val dt = Time.time - t.lastTime[slot]
             if (dt > 0F) {
