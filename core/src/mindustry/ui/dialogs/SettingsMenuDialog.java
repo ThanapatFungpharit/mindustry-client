@@ -414,6 +414,8 @@ public class SettingsMenuDialog extends BaseDialog{
         client.checkPref("seer-enabled", false);
 
         client.category("chat");
+        client.sliderPref("serverdialoglimit", 3, 1, PopupLimiter.UNLIMITED, s -> s == PopupLimiter.UNLIMITED ? "Unlimited" : String.valueOf(s));
+        client.sliderPref("serverpopuplimit", 10, 1, PopupLimiter.UNLIMITED, s -> s == PopupLimiter.UNLIMITED ? "Unlimited" : String.valueOf(s));
         client.checkPref("clearchatonleave", true);
         client.checkPref("logmsgstoconsole", true);
         client.checkPref("clientjoinleave", true);

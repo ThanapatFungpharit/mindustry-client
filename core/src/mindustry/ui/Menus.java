@@ -91,13 +91,15 @@ public class Menus{
 
         var oldDialog = menuDialogs.remove(id);
 
-        if(hidePrevious && oldDialog != null){
-            //old dialog exists, replace it (show with no action)
-            dialog.show(Core.scene, null);
-            oldDialog.hide(null);
-        }else{
-            dialog.show();
-        }
+        PopupLimiter.dialog(() -> { // Client related: cap server popups
+            if(hidePrevious && oldDialog != null){
+                //old dialog exists, replace it (show with no action)
+                dialog.show(Core.scene, null);
+                oldDialog.hide(null);
+            }else{
+                dialog.show();
+            }
+        });
 
         menuDialogs.put(id, dialog);
     }
@@ -151,7 +153,8 @@ public class Menus{
         if(title.contains("Basic Info and Rules") && Server.fish.b()) return; // fish is equally annoying (though this is a join popup, not a vote prompt)
 
         Log.debug("Displaying menu @ with title: @", menuId, title);
-        showMenu(title, message, options, (option) -> Call.menuChoose(player, menuId, option));
+        String t = title, m = message; String[][] o = options; // Client related: cap server popups
+        PopupLimiter.dialog(() -> Call.menuChoose(player, menuId, -1), () -> showMenu(t, m, o, (option) -> Call.menuChoose(player, menuId, option)));
     }
 
     @Remote(variants = Variant.both)
@@ -162,7 +165,8 @@ public class Menus{
         if(title.equals("Hello there") && Server.cn.b()) return; // Cn join popup
 
         Log.debug("Displaying followup menu @ with title: @", menuId, title);
-        showFollowUpMenu(menuId, title, message, options, (option) -> Call.menuChoose(player, menuId, option));
+        String t = title, m = message; String[][] o = options; // Client related: cap server popups
+        PopupLimiter.dialog(() -> { followUpMenus.remove(menuId); Call.menuChoose(player, menuId, -1); }, () -> showFollowUpMenu(menuId, t, m, o, (option) -> Call.menuChoose(player, menuId, option)));
     }
 
     @Remote(variants = Variant.both)
@@ -261,11 +265,12 @@ public class Menus{
         if(message == null) message = "";
         if(def == null) def = "";
 
-        ui.showTextInput(title, message, textLength, def, numeric, allowEmpty, (text) -> {
+        String t = title, m = message, d = def; // Client related: cap server popups
+        PopupLimiter.dialog(() -> Call.textInputResult(player, textInputId, null), () -> ui.showTextInput(t, m, textLength, d, numeric, allowEmpty, (text) -> {
             Call.textInputResult(player, textInputId, text);
         }, () -> {
             Call.textInputResult(player, textInputId, null);
-        });
+        }));
     }
 
     @Remote(targets = Loc.both, called = Loc.both)
@@ -308,12 +313,12 @@ public class Menus{
         if(message == null) return;
         if(Server.io.b() && Time.timeSinceMillis(ClientVars.lastJoinTime) < 1000) return;
 
-        ui.showText("", message);
+        PopupLimiter.dialog(() -> ui.showText("", message)); // Client related: cap server popups
     }
 
     @Remote(variants = Variant.both, unreliable = true)
     public static void infoPopup(@Nullable String message, @Nullable String id, float duration, int align, int top, int left, int bottom, int right){
-        ui.showInfoPopup(message, id, duration, align, top, left, bottom, right);
+        PopupLimiter.popup(() -> ui.showInfoPopup(message, id, duration, align, top, left, bottom, right)); // Client related: cap server popups
     }
 
     @Remote(variants = Variant.both)
