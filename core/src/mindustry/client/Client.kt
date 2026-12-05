@@ -47,6 +47,9 @@ object Client {
     fun initialize() {
         mainExecutor.execute(::setupCommands)
         AutoTransfer.init()
+        OverloadAlarm.init()
+        DeathRecall.init()
+        CoreRates.init()
         CombatOverlays.init()
         mindustry.client.autodrill.AutoDrill.init()
         mindustry.client.scheme.SchemeVars.init()
@@ -72,6 +75,10 @@ object Client {
         Seer.update()
         Navigation.update()
         PowerInfo.update()
+        OverloadAlarm.update()
+        BoulderBreaker.update()
+        DeathRecall.update()
+        CoreRates.update()
 
         // Ratelimit reset handling
         if (ratelimitRemaining != ratelimitMax && (!net.client() || timer.get(3, ratelimitSeconds * 60F))) ratelimitRemaining = ratelimitMax
@@ -91,6 +98,8 @@ object Client {
         Navigation.draw()
         Spectate.draw()
         autoTransfer.draw()
+        OverloadAlarm.draw()
+        DeathRecall.draw()
         mindustry.client.autodrill.AutoDrill.draw()
 
         // Spawn path

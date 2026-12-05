@@ -169,6 +169,46 @@ fun setupCommands() {
         sendMessage(Strings.format("@(@, @)", if (args.isEmpty()) "" else args[0] + " ", control.input.rawTileX(), control.input.rawTileY()))
     }
 
+    register("copypos [c]", Core.bundle.get("client.command.copypos.description")) { args, player ->
+        val (x, y) = if (args.isNotEmpty() && args[0] == "c") control.input.rawTileX() to control.input.rawTileY() else player.tileX() to player.tileY()
+        Core.app.setClipboardText("$x $y")
+        player.sendMessage(Core.bundle.format("client.command.copypos.success", x, y))
+    }
+
+    register("back", Core.bundle.get("client.command.back.description")) { _, player ->
+        val pos = DeathRecall.deathPos
+        if (pos == null) {
+            player.sendMessage(Core.bundle.get("client.command.back.none"))
+            return@register
+        }
+        player.sendMessage(DeathRecall.describe())
+        Navigation.navigateTo(pos)
+    }
+
+    register("rates [seconds]", Core.bundle.get("client.command.rates.description")) { args, player ->
+        val seconds = if (args.isNotEmpty()) Strings.parseInt(args[0], -1) else 60
+        if (seconds !in 1..CoreRates.MAX_SECONDS) {
+            player.sendMessage(Core.bundle.format("client.command.rates.invalid", CoreRates.MAX_SECONDS))
+            return@register
+        }
+        val span = min(seconds, CoreRates.available())
+        if (span <= 0) {
+            player.sendMessage(Core.bundle.get("client.command.rates.nodata"))
+            return@register
+        }
+        val rates = CoreRates.rates(span)
+        val result = buildString {
+            append(Core.bundle.format("client.command.rates.header", span))
+            if (rates.isEmpty) append('\n').append(Core.bundle.get("client.command.rates.nochange"))
+            for ((item, rate) in rates) {
+                val color = if (rate > 0) "[lime]+" else "[scarlet]"
+                append("\n").append(item.emoji()).append(" [white]").append(item.localizedName).append(": ").append(color)
+                    .append(Strings.autoFixed(rate, 1)).append("[lightgray]/min")
+            }
+        }
+        player.sendMessage(result)
+    }
+
     register("mentions [add/remove/list/clear] [word...]", Core.bundle.get("client.command.mentions.description")) { args, player ->
         val action = args.getOrElse(0) { "list" }.lowercase()
         val word = args.getOrNull(1)?.trim()

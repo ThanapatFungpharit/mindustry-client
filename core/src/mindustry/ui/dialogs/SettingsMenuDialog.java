@@ -438,6 +438,7 @@ public class SettingsMenuDialog extends BaseDialog{
         client.checkPref("instantturn", true);
         client.checkPref("autoboost", false);
         client.checkPref("autotarget-prefire", true);
+        client.checkPref("autobreakboulders", true);
         client.checkPref("assumeunstrict", false);
         client.checkPref("returnonmove", false);
         client.checkPref("nostrafepenalty", false);
@@ -494,6 +495,10 @@ public class SettingsMenuDialog extends BaseDialog{
         client.checkPref("showmassdriverdistance", false);
         client.checkPref("blockhpbars", true);
         client.checkPref("aimcursor", true);
+        client.checkPref("overloadalarm", true);
+        client.checkPref("overloadalarm-notify", true);
+        client.sliderPref("overloadalarm-delay", 5, 1, 30, 1, s -> s + "s");
+        client.checkPref("deathmarker", true);
         client.checkPref("alwaysfullnumbers", false);
         client.checkPref("enableunderwaterenv", true);
         client.checkPref("alwaysshowteams", false);
