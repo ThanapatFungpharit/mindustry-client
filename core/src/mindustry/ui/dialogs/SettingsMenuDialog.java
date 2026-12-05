@@ -437,6 +437,7 @@ public class SettingsMenuDialog extends BaseDialog{
         client.checkPref("blockreplace", true);
         client.checkPref("instantturn", true);
         client.checkPref("autoboost", false);
+        client.checkPref("autotarget-prefire", true);
         client.checkPref("assumeunstrict", false);
         client.checkPref("returnonmove", false);
         client.checkPref("nostrafepenalty", false);
@@ -491,6 +492,8 @@ public class SettingsMenuDialog extends BaseDialog{
         client.checkPref("useiconslogs", false);
         client.checkPref("colorizelogs", false);
         client.checkPref("showmassdriverdistance", false);
+        client.checkPref("blockhpbars", true);
+        client.checkPref("aimcursor", true);
         client.checkPref("alwaysfullnumbers", false);
         client.checkPref("enableunderwaterenv", true);
         client.checkPref("alwaysshowteams", false);

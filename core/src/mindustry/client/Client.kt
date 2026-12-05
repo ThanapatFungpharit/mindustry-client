@@ -47,6 +47,7 @@ object Client {
     fun initialize() {
         mainExecutor.execute(::setupCommands)
         AutoTransfer.init()
+        CombatOverlays.init()
         mindustry.client.autodrill.AutoDrill.init()
         mindustry.client.scheme.SchemeVars.init()
         ClientLogic()

@@ -1,14 +1,19 @@
 package mindustry.client.utils
 
 import arc.*
+import arc.func.*
+import arc.math.*
 import arc.struct.*
 import mindustry.*
 import mindustry.ai.*
 import mindustry.client.*
 import mindustry.content.*
 import mindustry.entities.*
+import mindustry.entities.bullet.*
 import mindustry.gen.*
+import mindustry.gen.Unit
 import mindustry.input.*
+import mindustry.type.*
 import mindustry.world.*
 import mindustry.world.blocks.*
 import mindustry.world.blocks.defense.*
@@ -18,6 +23,15 @@ import mindustry.world.blocks.sandbox.LiquidSource.*
 
 private var target: Teamc? = null
 private var hadTarget = false
+/** Frame on which auto-target last took over the aim; used by [CombatOverlays] to draw the real aim instead of the mouse. */
+var autoAimFrame = -1L
+    private set
+/** What auto-target is shooting at right now, or null when it isn't aiming. Helper bots lead this target themselves. */
+val autoShootTarget: Teamc? get() = target.takeIf { Core.graphics.frameId - autoAimFrame <= 1 }
+/** A new target must score this much better than the current one before we switch, to avoid flicking between targets. */
+private const val SWITCH_MARGIN = .2f
+/** How far beyond our range we look for approaching enemies to pre-fire at, as a fraction of our range. */
+private const val PREFIRE_SEARCH = .6f
 private val blockMul = ObjectFloatMap<Block>().putAll(
     Blocks.itemSource, 2f,
     Blocks.liquidSource, 3f, // lower priority because things generally don't need liquid to run
@@ -45,7 +59,11 @@ fun autoShoot() {
     val targetBuild = target as? Building
     val validHealTarget = Vars.player.unit().type.canHeal && targetBuild?.isValid == true && target?.team() == unit.team && targetBuild.damaged() && target?.within(unit, unit.range()) == true
 
-    if ((hadTarget && target == null || target != null && Units.invalidateTarget(target, unit, unit.range())) && !validHealTarget) { // Invalidate target
+    val bullet = aimBullet(unit)
+    val prefire = Core.settings.getBool("autotarget-prefire")
+    val stillInReach = (target as? Unit)?.let { !Units.invalidateTarget(it, unit, Float.MAX_VALUE) && inReach(unit, it, bullet, prefire) } ?: false
+
+    if ((hadTarget && target == null || target != null && !stillInReach && Units.invalidateTarget(target, unit, unit.range())) && !validHealTarget) { // Invalidate target
         val desktopInput = Vars.control.input as? DesktopInput
         Vars.player.shooting = Core.input.keyDown(Binding.select) && !Core.scene.hasMouse() && (desktopInput == null || desktopInput.shouldShoot)
         target = null
@@ -54,8 +72,7 @@ fun autoShoot() {
 
     if (target == null || Client.timer.get(2, 6f)) { // Acquire target FINISHME: Heal allied units?
         if (type.canAttack) {
-            val ignoreDisarmed = Server.io() && !CustomMode.defense();
-            target = Units.closestEnemy(unit.team, unit.x, unit.y, unit.range()) { u -> !(ignoreDisarmed && u.disarmed) && u.checkTarget(type.targetAir, unit.type.targetGround) }
+            target = bestUnitTarget(unit, bullet, prefire, target as? Unit)
         }
         if (type.canHeal && target == null) {
             target = Units.findDamagedTile(Vars.player.team(), Vars.player.x, Vars.player.y)
@@ -102,7 +119,7 @@ fun autoShoot() {
     }
 
     if (target != null) { // Shoot at target
-        val intercept = if (type.weapons.contains { !it.predictTarget }) target!! else Predict.intercept(unit, target, if (type.hasWeapons()) type.weapons.first().bullet.speed else 0f)
+        val intercept = if (bullet == null || bullet.speed <= 0f || type.weapons.contains { !it.predictTarget }) target!! else Predict.intercept(unit, target, bullet)
         val boosting = unit is Mechc && unit.isFlying()
 
         Vars.player.mouseX = intercept.x
@@ -116,5 +133,85 @@ fun autoShoot() {
         unit.aim(Vars.player.mouseX, Vars.player.mouseY)
         unit.controlWeapons(true, Vars.player.shooting)
         hadTarget = true
+        autoAimFrame = Core.graphics.frameId
     }
+}
+
+/**
+ * Auto-target for a unit other than the player's (helper bots): the same choice of enemy as [autoShoot], made from the
+ * unit's own position, range and weapons. Keeps [current] while it is still the right choice. It doesn't aim or shoot:
+ * see [autoAimFor].
+ */
+fun autoTargetFor(unit: Unit, current: Teamc?): Teamc? {
+    val type = unit.type
+    if (!type.canAttack) return null
+    val prefire = Core.settings.getBool("autotarget-prefire")
+    bestUnitTarget(unit, aimBullet(unit), prefire, current as? Unit)?.let { return it }
+    if (current is Building && current.isValid && !Units.invalidateTarget(current, unit, unit.range())) return current
+    return if (CustomMode.flood()) Units.findEnemyTile(unit.team, unit.x, unit.y, unit.range()) { type.targetGround }
+        else Vars.indexer.findEnemyTile(unit.team, unit.x, unit.y, unit.range(), true) { it is ShockMine.ShockMineBuild }
+}
+
+/** Where [unit] should aim to hit [target]: ahead of a moving target with the unit's main bullet, like [autoShoot] does. */
+fun autoAimFor(unit: Unit, target: Teamc): arc.math.geom.Position {
+    val bullet = aimBullet(unit)
+    return if (bullet == null || bullet.speed <= 0f || unit.type.weapons.contains { !it.predictTarget }) target
+        else Predict.intercept(unit, target, bullet)
+}
+
+/** The bullet our main gun fires: the controlled turret's current ammo, or the highest dps weapon's bullet. */
+private fun aimBullet(unit: Unit): BulletType? {
+    val turret = (unit as? BlockUnitc)?.tile() as? Turret.TurretBuild
+    if (turret != null) return turret.peekAmmo()
+    var best: Weapon? = null
+    for (w in unit.type.weapons) if (!w.noAttack && (best == null || w.dps() > best.dps())) best = w
+    return best?.bullet
+}
+
+private fun targetsAir(unit: Unit) = ((unit as? BlockUnitc)?.tile() as? BaseTurret.BaseTurretBuild)?.targetAir() ?: unit.type.targetAir
+private fun targetsGround(unit: Unit) = ((unit as? BlockUnitc)?.tile() as? BaseTurret.BaseTurretBuild)?.targetGround() ?: unit.type.targetGround
+
+private fun inRange(unit: Unit, x: Float, y: Float, enemy: Unit) = unit.within(x, y, unit.range() + enemy.hitSize / 2f)
+
+/** Whether [enemy] can be hit now, or (with pre-fire) will have walked into range by the time a bullet fired now arrives. */
+private fun inReach(unit: Unit, enemy: Unit, bullet: BulletType?, prefire: Boolean): Boolean {
+    if (inRange(unit, enemy.x, enemy.y, enemy)) return true
+    if (!prefire || bullet == null || bullet.speed <= 0f || !unit.within(enemy, unit.range() * (1f + PREFIRE_SEARCH))) return false
+    val at = Predict.intercept(unit, enemy, bullet)
+    // Only pre-fire at enemies moving toward us, and only if the bullet meets them inside our range
+    return at.dst2(unit) < enemy.dst2(unit) && inRange(unit, at.x, at.y, enemy)
+}
+
+/** Lower is better. Prefers enemies that are close, quick to kill and dangerous to us; pre-fire targets come last among equals. */
+private fun score(unit: Unit, enemy: Unit, ourDps: Float): Float {
+    val range = unit.range().coerceAtLeast(1f)
+    val distance = (unit.dst(enemy) - enemy.hitSize / 2f).coerceAtLeast(0f) / range
+    val timeToKill = (enemy.health + enemy.shield) / ourDps // seconds
+    val kill = Mathf.clamp(timeToKill / 6f)
+
+    val canHitUs = enemy.type.canAttack && if (unit.isFlying) enemy.type.targetAir else enemy.type.targetGround
+    val threat = if (!canHitUs) 0f else {
+        val ourEhp = (unit.health + unit.shield).coerceAtLeast(1f)
+        val severity = Mathf.clamp(enemy.type.estimateDps() * 8f / ourEhp) // 1 = would kill us within 8 seconds
+        severity * if (enemy.within(unit, enemy.range() + unit.hitSize / 2f)) 1f else .5f
+    }
+    val outOfRange = if (inRange(unit, enemy.x, enemy.y, enemy)) 0f else .35f
+    return distance + kill * .8f - threat * .9f + outOfRange
+}
+
+private fun bestUnitTarget(unit: Unit, bullet: BulletType?, prefire: Boolean, current: Unit?): Unit? {
+    val ignoreDisarmed = Server.io() && !CustomMode.defense()
+    val air = targetsAir(unit)
+    val ground = targetsGround(unit)
+    val typeDps = unit.type.estimateDps()
+    val ourDps: Float = (if (typeDps > 0f) typeDps else bullet?.estimateDPS() ?: 1f).coerceAtLeast(1f)
+    val search = unit.range() * if (prefire) 1f + PREFIRE_SEARCH else 1f
+    val valid = Boolf<Unit> { u -> !(ignoreDisarmed && u.disarmed) && u.checkTarget(air, ground) && inReach(unit, u, bullet, prefire) }
+
+    val best = Units.bestEnemy(unit.team, unit.x, unit.y, search, valid) { u, _, _ -> score(unit, u, ourDps) } ?: return null
+    // Stick with the current target unless the new one is clearly better (or more important to the game)
+    if (current != null && current != best && current.isValid && current.team != unit.team && valid.get(current) &&
+        current.type.targetPriority >= best.type.targetPriority &&
+        score(unit, current, ourDps) <= score(unit, best, ourDps) + SWITCH_MARGIN) return current
+    return best
 }
