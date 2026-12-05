@@ -422,6 +422,7 @@ public class SettingsMenuDialog extends BaseDialog{
         client.checkPref("showidinjoinleave", false);
         client.checkPref("highlightcryptomsg", true);
         client.checkPref("highlightclientmsg", false);
+        client.checkPref("mentionalert", true);
         client.checkPref("showclientmsgsendername", true);
         client.checkPref("displayasuser", true);
         client.checkPref("showuserid", false);

@@ -169,6 +169,26 @@ fun setupCommands() {
         sendMessage(Strings.format("@(@, @)", if (args.isEmpty()) "" else args[0] + " ", control.input.rawTileX(), control.input.rawTileY()))
     }
 
+    register("mentions [add/remove/list/clear] [word...]", Core.bundle.get("client.command.mentions.description")) { args, player ->
+        val action = args.getOrElse(0) { "list" }.lowercase()
+        val word = args.getOrNull(1)?.trim()
+        when {
+            action == "list" -> {
+                val words = MentionAlert.keywords()
+                player.sendMessage(if (words.isEmpty) Core.bundle.get("client.command.mentions.empty") else Core.bundle.format("client.command.mentions.list", words.toString(", ")))
+            }
+            action == "clear" -> {
+                MentionAlert.clearKeywords()
+                player.sendMessage(Core.bundle.get("client.command.mentions.cleared"))
+            }
+            (action == "add" || action == "remove") && !word.isNullOrEmpty() -> {
+                val changed = if (action == "add") MentionAlert.addKeyword(word) else MentionAlert.removeKeyword(word)
+                player.sendMessage(Core.bundle.format(if (changed) "client.command.mentions.$action" else "client.command.mentions.${action}fail", word))
+            }
+            else -> player.sendMessage(Core.bundle.format("client.command.mentions.usage", clientCommandHandler.prefix))
+        }
+    }
+
     register("builder [options...]", Core.bundle.get("client.command.builder.description")) { args, _: Player ->
         follow(BuildPath(if (args.isEmpty()) "" else args[0]))
     } // FINISHME: This is so scuffed lol
