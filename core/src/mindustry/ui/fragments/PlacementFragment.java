@@ -134,7 +134,7 @@ public class PlacementFragment{
 
     boolean updatePick(InputHandler input){
         Tile tile = world.tileWorld(Core.input.mouseWorldX(), Core.input.mouseWorldY());
-        if(tile != null && Core.input.keyTap(Binding.pick) && !Core.scene.hasDialog() /*&& player.isBuilder()*/){ //mouse eyedropper select
+        if(tile != null && Core.input.keyTap(Binding.pick) && !Binding.claimedByCombo(Binding.pick.value.key) && !Core.scene.hasDialog() /*&& player.isBuilder()*/){ //mouse eyedropper select
             var build = tile.build;
 
             // FOO: allow middle clicking them anyways

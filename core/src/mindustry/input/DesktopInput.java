@@ -114,55 +114,55 @@ public class DesktopInput extends InputHandler{
                     str.setLength(0);
                     if(Core.settings.getBool("hints")) {
                         if (isFreezeQueueing) {
-                            str.append("\n").append(bundle.format("client.freezequeueing", Binding.pauseBuilding.value.key.toString()));
+                            str.append("\n").append(bundle.format("client.freezequeueing", Binding.describe(Binding.toggleFreezeQueueing)));
                         }
                         if(!isBuilding && !isBuildingLock && !settings.getBool("buildautopause") && !isBuildingIgnoreNetworking()){
-                            str.append("\n").append(bundle.format("enablebuilding", Binding.pauseBuilding.value.key.toString()));
+                            str.append("\n").append(bundle.format("enablebuilding", Binding.describe(Binding.pauseBuilding)));
                         }else if(isBuildingIgnoreNetworking() || !Player.persistPlans.isEmpty()){
                             str.append("\n")
                                 .append(bundle.format(isBuilding ? "pausebuilding" : "resumebuilding", Binding.pauseBuilding.value.key))
-                                .append("\n").append(bundle.format("cancelbuilding", Binding.clearBuilding.value.key.toString()))
-                                .append("\n").append(bundle.format("selectschematic", Binding.schematicSelect.value.key.toString()));
+                                .append("\n").append(bundle.format("cancelbuilding", Binding.describe(Binding.clearBuilding)))
+                                .append("\n").append(bundle.format("selectschematic", Binding.describe(Binding.schematicSelect)));
                         }
                         if(isBuildingIgnoreNetworking() || dispatchingBuildPlans){
-                            str.append("\n").append(bundle.format(dispatchingBuildPlans ? "client.stopsendbuildplans" : "client.sendbuildplans", Binding.sendBuildQueue.value.key.toString()));
+                            str.append("\n").append(bundle.format(dispatchingBuildPlans ? "client.stopsendbuildplans" : "client.sendbuildplans", Binding.describe(Binding.sendBuildQueue)));
                         }
                         if(hidingUnits || hidingAirUnits){
-                            str.append("\n").append(bundle.format("client.toggleunits", Binding.invisibleUnits.value.key.toString()));
-                            str.append("\n").append(bundle.format("client.toggleairunits", Binding.invisibleUnits.value.key.toString()));
+                            str.append("\n").append(bundle.format("client.toggleunits", Binding.describe(Binding.invisibleUnits)));
+                            str.append("\n").append(bundle.format("client.toggleairunits", Binding.describe(Binding.invisibleAirUnits)));
                         }
                         if(showingTurrets){
-                            str.append("\n").append(bundle.format("client.toggleenemyturrets", Binding.showTurretRanges.value.key.toString()));
+                            str.append("\n").append(bundle.format("client.toggleenemyturrets", Binding.describe(Binding.showTurretRanges)));
                         }
                         if (showingAllyTurrets) {
-                            str.append("\n").append(bundle.format("client.toggleallyturrets", Binding.showTurretRanges.value.key.toString()));
+                            str.append("\n").append(bundle.format("client.toggleallyturrets", Binding.describe(Binding.showAlliedTurretRanges)));
                         }
                         if(showingInvTurrets){
-                            str.append("\n").append(bundle.format("client.toggleinvturrets", Binding.showTurretRanges.value.key.toString()));
+                            str.append("\n").append(bundle.format("client.toggleinvturrets", Binding.describe(Binding.showInvertedTurretRanges)));
                         }
                         if(showingOverdrives){
-                            str.append("\n").append(bundle.format("client.toggleoverdrives", Binding.showTurretRanges.value.key.toString()));
+                            str.append("\n").append(bundle.format("client.toggleoverdrives", Binding.describe(Binding.showOverdriveRanges)));
                         }
                         if(showingMassDrivers){
-                            str.append("\n").append(bundle.format("client.togglemassdrivers", Binding.showMassdriverConfigs.value.key.toString()));
+                            str.append("\n").append(bundle.format("client.togglemassdrivers", Binding.describe(Binding.showMassdriverConfigs)));
                         }
                         if(hidingBlocks){
-                            str.append("\n").append(bundle.format("client.toggleblocks", Binding.hideBlocks.value.key.toString()));
+                            str.append("\n").append(bundle.format("client.toggleblocks", Binding.describe(Binding.hideBlocks)));
                         }
                         if (hidingPlans) {
-                            str.append("\n").append(bundle.format("client.toggleplans", Binding.hideBlocks.value.key.toString()));
+                            str.append("\n").append(bundle.format("client.toggleplans", Binding.describe(Binding.hidePlans)));
                         }
                         if(Navigation.state == NavigationState.RECORDING){
-                            str.append("\n").append(bundle.format("client.waypoint", Binding.placeWaypoint.value.key.toString()));
+                            str.append("\n").append(bundle.format("client.waypoint", Binding.describe(Binding.placeWaypoint)));
                         }else if(Navigation.state == NavigationState.FOLLOWING){
-                            str.append("\n").append(bundle.format("client.stoppath", Binding.stopFollowingPath.value.key.toString()));
+                            str.append("\n").append(bundle.format("client.stoppath", Binding.describe(Binding.stopFollowingPath)));
                         }
                         if(panning){
-                            str.append("\n").append(bundle.format("client.resetcamera", Binding.resetCamera.value.key.toString()));
+                            str.append("\n").append(bundle.format("client.resetcamera", Binding.describe(Binding.resetCamera)));
                         }
 
                         if(selectPlans.any()){ // Any selection
-                            str.append("\n").append(bundle.format("schematic.flip", Binding.schematicFlipX.value.key.toString(), Binding.schematicFlipY.value.key.toString()));
+                            str.append("\n").append(bundle.format("schematic.flip", Binding.describe(Binding.schematicFlipX), Binding.describe(Binding.schematicFlipY)));
                         }
                     }
 
@@ -398,7 +398,7 @@ public class DesktopInput extends InputHandler{
                                 ChatFragment.handleClientCommand(Core.settings.getString(opt.settingsKey));
                                 ran = true;
                             } else {
-                                Vars.player.sendMessage(Strings.format(opt.message, Binding.runJS.value.key.toString()));
+                                Vars.player.sendMessage(Strings.format(opt.message, Binding.describe(Binding.runJS)));
                             }
                         }
                     }
@@ -1357,7 +1357,7 @@ public class DesktopInput extends InputHandler{
             commandTap(x, y);
         }
 
-        if(button == Binding.commandQueue.value.key){
+        if(button == Binding.commandQueue.value.key && !Binding.claimedByCombo(button)){
             commandTap(x, y, true);
         }
 

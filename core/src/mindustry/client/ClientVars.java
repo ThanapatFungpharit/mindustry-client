@@ -44,9 +44,8 @@ public class ClientVars {
         showingTurrets, showingAllyTurrets, showingInvTurrets,
         hidingUnits, hidingAirUnits,
         hidingBlocks, hidingPlans,
-        dispatchingBuildPlans,
-        showingOverdrives,
-        showingMassDrivers;
+        dispatchingBuildPlans;
+    public static boolean showingOverdrives = true, showingMassDrivers = true; // On by default, toggled with their hotkeys
         @NotNull public static Seq<OverdriveProjector.OverdriveBuild> overdrives = new Seq<>(false); // For whatever reason the stupid allBuildings method hates me so im just not using it FINISHME: Replace this by just expanding block clipsize and drawing a circle in the draw method rather than using this
         @NotNull public static Seq<MassDriver.MassDriverBuild> massDrivers = new Seq<>(false); // FINISHME: this too.
         @NotNull public static Seq<PayloadMassDriver.PayloadDriverBuild> payloadMassDrivers = new Seq<>(false); // i literally just copypasted the code

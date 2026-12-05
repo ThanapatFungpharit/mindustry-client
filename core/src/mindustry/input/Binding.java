@@ -10,8 +10,9 @@ public class Binding{
     //General
     moveX = KeyBind.add("move_x", new Axis(KeyCode.a, KeyCode.d), "general"),
     moveY = KeyBind.add("move_y", new Axis(KeyCode.s, KeyCode.w)),
-    mouseMove = KeyBind.add("mouse_move", KeyCode.mouseBack),
-    pan = KeyBind.add("pan", KeyCode.mouseForward),
+    //Client related: vanilla uses the mouse side buttons, which many mice lack. Middle click with a modifier works on any mouse.
+    mouseMove = KeyBind.add("mouse_move", KeyCode.mouseMiddle, KeyCode.controlLeft),
+    pan = KeyBind.add("pan", KeyCode.mouseMiddle, KeyCode.altLeft),
 
     boost = KeyBind.add("boost", KeyCode.shiftLeft),
     respawn = KeyBind.add("respawn", KeyCode.v),
@@ -116,7 +117,7 @@ public class Binding{
     paste = KeyBind.add("paste", KeyCode.v, KeyCode.controlLeft),
     save = KeyBind.add("save", KeyCode.s, KeyCode.controlLeft),
     undo = KeyBind.add("undo", KeyCode.z, KeyCode.controlLeft),
-    redo = KeyBind.add("save", KeyCode.y, KeyCode.controlLeft),
+    redo = KeyBind.add("redo", KeyCode.y, KeyCode.controlLeft),
     saveSchematic = KeyBind.add("save_schematic", KeyCode.enter, KeyCode.controlLeft),
     
     //Map editor
@@ -188,4 +189,34 @@ public class Binding{
 
     //dummy static class initializer
     public static void init(){}
+
+    /** Client related: the full key combination of a bind for hints, e.g. "Shift + I". */
+    public static String describe(KeyBind bind){
+        return describe(bind.value);
+    }
+
+    /** Client related: see {@link #describe(KeyBind)}. Accepts an {@link Axis} or a bare {@link KeyCode} (as used for default values). */
+    public static String describe(KeybindValue raw){
+        if(raw instanceof KeyCode code) return code.getName();
+        if(!(raw instanceof Axis value)) return "";
+        StringBuilder out = new StringBuilder();
+        for(KeyCode mod : value.modifiers) out.append(mod.getModifierName()).append(" + ");
+        if(value.key != null) out.append(value.key.getName());
+        else if(value.min != null && value.max != null) out.append(value.min.getName()).append('/').append(value.max.getName());
+        return out.toString();
+    }
+
+    /** Client related: whether {@code button} is currently being used by a modifier + mouse bind (pan, follow mouse) and should not also trigger its plain action (pick, command queue). */
+    public static boolean claimedByCombo(KeyCode button){
+        return comboHeld(pan, button) || comboHeld(mouseMove, button);
+    }
+
+    private static boolean comboHeld(KeyBind bind, KeyCode button){
+        Axis value = bind.value;
+        if(value.key != button || value.modifiers.length == 0) return false;
+        for(KeyCode mod : value.modifiers){
+            if(!arc.Core.input.keyDown(mod)) return false;
+        }
+        return true;
+    }
 }

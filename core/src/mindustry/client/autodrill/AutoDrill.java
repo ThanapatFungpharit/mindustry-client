@@ -87,7 +87,7 @@ public class AutoDrill {
             t.top().table(Styles.black6, s -> {
                 s.margin(6f, 12f, 6f, 12f);
                 s.image(Blocks.mechanicalDrill.uiIcon).size(20f).padRight(8f);
-                s.label(() -> bundle.format("client.autodrill.hint", Binding.autoDrill.value.key.toString())).color(Pal.accent);
+                s.label(() -> bundle.format("client.autodrill.hint", Binding.describe(Binding.autoDrill))).color(Pal.accent);
             }).padTop(Core.scene.marginTop + 60f);
             t.visible(() -> enabled && !state.isMenu() && ui.hudfrag.shown);
         });
