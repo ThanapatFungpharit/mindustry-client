@@ -10,4 +10,11 @@
 
 -dontwarn javax.naming.**
 
+#Foo's Client: bouncycastle providers are looked up reflectively
+-keep class org.bouncycastle.** { *; }
+-dontwarn org.bouncycastle.**
+#desktop-only APIs referenced by client code (restart, scripting); never reached on Android
+-dontwarn java.lang.management.**
+-dontwarn javax.script.**
+
 #-printusage out.txt

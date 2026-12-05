@@ -6,13 +6,26 @@ buildscript{
     }
 
     dependencies{
-        classpath 'com.android.tools.build:gradle:8.2.2'
+        classpath 'com.android.tools.build:gradle:8.13.2'
     }
 }
 
 apply plugin: "com.android.application"
 
 configurations{ natives }
+
+//Newer AGP requests the 'androidJvm' Kotlin platform from :core, which is a Kotlin/JVM project; accept 'jvm' for it.
+class KotlinJvmOnAndroidRule implements AttributeCompatibilityRule<String>{
+    void execute(CompatibilityCheckDetails<String> details){
+        if(details.producerValue == "jvm") details.compatible()
+    }
+}
+
+dependencies.attributesSchema{
+    attribute(Attribute.of("org.jetbrains.kotlin.platform.type", String)){
+        compatibilityRules.add(KotlinJvmOnAndroidRule)
+    }
+}
 
 repositories{
     mavenCentral()
@@ -126,19 +139,13 @@ dependencies{
     implementation arcModule("backends:backend-android")
     implementation 'com.jakewharton.android.repackaged:dalvik-dx:9.0.0_r3'
 
+    //client crypto/TLS; desktop ships these as side jars, Android has to bundle them
+    implementation files("../bouncycastle/bcprov-jdk15on.jar", "../bouncycastle/bcpkix-jdk15on.jar", "../bouncycastle/bctls-jdk15on.jar", "../bouncycastle/bcutil-jdk15on.jar")
+
     if(!localArc){
         natives "com.github.Anuken.Arc:natives-android:$arcHash"
         natives "com.github.Anuken.Arc:natives-freetype-android:$arcHash"
     }
-
-    def version, highestVersion
-    if (new File((String)findSdkDir(), "/platforms").exists()) new File((String)findSdkDir(), "/platforms").eachFileMatch ~/android-\d+/, {
-        version = it.name.find(/\d+/).toInteger()
-        highestVersion = version > highestVersion ? version : highestVersion
-    }
-
-    def sdkFile = new File((String)findSdkDir(), "/platforms/android-${highestVersion}/android.jar")
-    if(sdkFile.exists()) compileOnly files(sdkFile.absolutePath)
 }
 
 task copyAndroidNatives(){
