@@ -580,7 +580,7 @@ public class DesktopLauncher extends ClientLauncher{
 
     @Override
     public String getUUID(){
-        if(steam){
+        if(steam && !IdentityManager.enabled()){ // Client related: identity profiles store their own uuid
             try{
                 byte[] result = new byte[8];
                 new Rand(SVars.user.user.getSteamID().getAccountID()).nextBytes(result);

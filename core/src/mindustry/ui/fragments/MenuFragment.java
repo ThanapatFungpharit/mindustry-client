@@ -286,7 +286,8 @@ public class MenuFragment{
                         }),
                         new MenuButton("@client.changelog", Icon.edit, ChangelogDialog.INSTANCE::show),
                         new MenuButton("@client.features", Icon.list, FeaturesDialog.INSTANCE::show),
-                        new MenuButton("@client.certs.manage.title", Icon.lock, () -> new TLSKeyDialog().show())
+                        new MenuButton("@client.certs.manage.title", Icon.lock, () -> new TLSKeyDialog().show()),
+                        new MenuButton("@client.identity.title", Icon.players, IdentityDialog.INSTANCE::show)
                     ), // End of client section
                     new MenuButton("@database.button", Icon.menu,
                         new MenuButton("@schematics", Icon.paste, ui.schematics::show),

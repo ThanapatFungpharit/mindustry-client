@@ -124,6 +124,9 @@ public class PausedDialog extends BaseDialog{
             cont.button("@client.certs.manage.title", Icon.lock, () -> new TLSKeyDialog().show()).tooltip("@client.certs.manage.description");
             cont.button("@quit", Icon.exit, this::showQuitConfirm).update(s -> s.setText(control.saves.getCurrent() != null && control.saves.getCurrent().isAutosave() ? "@save.quit" : "@quit"));
 
+            cont.row();
+            cont.button("@client.identity.title", Icon.players, IdentityDialog.INSTANCE::show).colspan(2).width(dw * 2 + 10f).tooltip("@client.identity.description");
+
 
         }else{
             cont.defaults().size(130f).pad(5);

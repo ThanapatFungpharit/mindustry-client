@@ -1014,6 +1014,7 @@ public class NetClient implements ApplicationListener{
         if(ip.contains("/")){
             ip = ip.substring(ip.indexOf("/") + 1);
         }
+        mindustry.client.utils.IdentityManager.setLastServerKey(ip); // Client related
 
         if(Core.settings.getString("usid-" + ip, null) != null){
             return Core.settings.getString("usid-" + ip, null);
