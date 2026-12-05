@@ -51,10 +51,11 @@ public class BridgeDrill {
 
         // --- Phase 1: drills (correct resource, enough ore, footprint free) ---
         Seq<BuildPlan> drillPlans = new Seq<>();
+        IntIntMap drillOres = new IntIntMap(); // drill pos -> ore tiles under it; output rate is proportional, as every drill mines the same item
         for (Tile t : drillTiles) {
             ObjectIntMap.Entry<Item> itemAndCount = Util.countOre(t, drill);
             if (itemAndCount == null || itemAndCount.key != source.drop() || itemAndCount.value < minOresPerDrill) continue;
-            grid.tryAdd(new BuildPlan(t.x, t.y, 0, drill), drillPlans);
+            if (grid.tryAdd(new BuildPlan(t.x, t.y, 0, drill), drillPlans)) drillOres.put(t.pos(), itemAndCount.value);
         }
         if (drillPlans.isEmpty()) return;
 
@@ -164,6 +165,7 @@ public class BridgeDrill {
         // acyclic) whose direction is allowed for every drill that feeds it.
         Seq<BuildPlan> allPlans = new Seq<>();
         IntMap<IntSeq> blockedDirs = new IntMap<>(); // output node -> directions toward the drills it serves
+        IntIntMap load = new IntIntMap(); // node -> ore tiles of the drills whose items pass through it
         int dropped = 0;
         for (BuildPlan dp : drillPlans) {
             IntSeq outputs = drillOutputs.get(dp);
@@ -185,11 +187,14 @@ public class BridgeDrill {
             }
             allPlans.add(dp);
             parent.put(best, bestParent);
+            load.increment(best, drillOres.get(Point2.pack(dp.x, dp.y), 1));
             IntSeq blocked = blockedDirs.get(best);
             if (blocked == null) blockedDirs.put(best, blocked = new IntSeq());
             int toDrill = directionToward(best, dp, drill);
             if (toDrill != -1 && !blocked.contains(toDrill)) blocked.add(toDrill);
         }
+
+        balanceLoad(load, parent, depth, blockedDirs, nodes, roots, range);
 
         // Collect the bridges along each kept drill's route; existing bridges are roots but are not re-placed
         IntSet used = new IntSet();
@@ -237,6 +242,62 @@ public class BridgeDrill {
             Log.info("[AutoDrill] BridgeDrill: committed " + allPlans.size + " plans, dropped "
                 + dropped + " unreachable drills");
         }
+    }
+
+    /**
+     * Re-picks every bridge's link so the items spread over parallel routes instead of piling onto the first route the
+     * BFS found. Nodes are handled from the deepest up, heaviest first, so a node's own load is complete when it picks.
+     * Each one links to the least-loaded node one hop closer to an outlet (or, failing that, any closer node), within the
+     * same in-line/range/blocked-direction rules, so no route gets longer. Relay nodes that were unused may now carry items.
+     * Fills [load] with the final per-node load and rewrites [parent].
+     */
+    private static void balanceLoad(IntIntMap load, IntIntMap parent, IntIntMap depth, IntMap<IntSeq> blockedDirs, IntSet nodes, IntSet roots, int range) {
+        int maxDepth = 0;
+        for (IntIntMap.Entry e : depth) maxDepth = Math.max(maxDepth, e.value);
+
+        for (int d = maxDepth; d >= 1; d--) {
+            // Nodes at this depth that carry something; children (all deeper) were already settled
+            IntSeq level = new IntSeq();
+            for (IntIntMap.Entry e : depth) {
+                if (e.value == d && load.get(e.key, 0) > 0 && !roots.contains(e.key)) level.add(e.key);
+            }
+            // Heaviest first: big flows get the emptiest routes, small ones fill the gaps
+            Seq<Integer> ordered = new Seq<>();
+            for (int i = 0; i < level.size; i++) ordered.add(level.get(i));
+            ordered.sort(p -> -load.get(p, 0));
+
+            for (int node : ordered) {
+                int target = leastLoadedParent(node, d, d - 1, load, depth, blockedDirs.get(node), nodes, range);
+                if (target == -1) target = leastLoadedParent(node, d, -1, load, depth, blockedDirs.get(node), nodes, range);
+                if (target == -1) target = parent.get(node, -1); // keep the old link: always valid
+                if (target == -1) continue;
+                parent.put(node, target);
+                load.increment(target, load.get(node, 0));
+            }
+        }
+    }
+
+    /** Least-loaded node in line with [node] and in range, at depth [wantDepth] (or any lower depth if -1), whose direction isn't [blocked]. */
+    private static int leastLoadedParent(int node, int nodeDepth, int wantDepth, IntIntMap load, IntIntMap depth, IntSeq blocked, IntSet nodes, int range) {
+        int x = Point2.x(node), y = Point2.y(node);
+        int best = -1, bestLoad = Integer.MAX_VALUE, bestDst = Integer.MAX_VALUE;
+        for (Direction dir : Direction.values()) {
+            if (blocked != null && blocked.contains(directionOf(dir.p.x, dir.p.y))) continue;
+            for (int dist = 1; dist <= range; dist++) {
+                int n = Point2.pack(x + dir.p.x * dist, y + dir.p.y * dist);
+                if (!nodes.contains(n)) continue;
+                int nd = depth.get(n, -1);
+                if (nd < 0 || nd >= nodeDepth || (wantDepth != -1 && nd != wantDepth)) continue;
+                int l = load.get(n, 0);
+                // Tie-break on distance, which keeps the regular look of the original layout
+                if (l < bestLoad || (l == bestLoad && dist < bestDst)) {
+                    best = n;
+                    bestLoad = l;
+                    bestDst = dist;
+                }
+            }
+        }
+        return best;
     }
 
     /**

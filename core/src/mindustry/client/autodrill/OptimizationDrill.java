@@ -29,7 +29,7 @@ public class OptimizationDrill {
         fill(tile, drill, true);
     }
 
-    public static void fill(Tile tile, Drill drill, boolean waterExtractorsAndPowerNodes) {
+    public static void fill(Tile tile, Drill drill, boolean waterExtractors) {
         Team team = Vars.player.team();
 
         // --- FIX: use correct settings key per drill type ---
@@ -99,10 +99,9 @@ public class OptimizationDrill {
         pruneEnclosedDrills(drillPlans, grid, tilesItemAndCount);
         allPlans.addAll(drillPlans);
 
-        // Optional water extractors and power nodes
-        if (waterExtractorsAndPowerNodes
-            && Core.settings.getBool("autodrill-place-water-extractors", true)) {
-            placeWaterExtractorsAndPowerNodes(drillPlans, drill, grid, allPlans);
+        // Optional water extractors (power is left to the player)
+        if (waterExtractors && Core.settings.getBool("autodrill-place-water-extractors", true)) {
+            placeSupport(drillPlans, drill, Blocks.waterExtractor, grid, allPlans);
         }
 
         // --- Commit phase: only now submit to the player's build queue ---
@@ -209,21 +208,6 @@ public class OptimizationDrill {
         } finally {
             grid.release(candidate);
         }
-    }
-
-    /**
-     * Place water extractors and power nodes adjacent to selected drills.
-     *
-     * Changed from original:
-     * - Uses Util.canPlaceWithoutPlanCollision instead of BuildPlan.placeable + manual rect check.
-     * - Validates against the shared allPlans list so support blocks don't
-     *   collide with drills or with each other.
-     * - Only adds plans that actually pass validation (requirement 5).
-     */
-    private static void placeWaterExtractorsAndPowerNodes(
-            Seq<BuildPlan> drills, Drill drill, PlacementGrid grid, Seq<BuildPlan> allPlans) {
-        placeSupport(drills, drill, Blocks.waterExtractor, grid, allPlans);
-        placeSupport(drills, drill, Blocks.powerNode, grid, allPlans);
     }
 
     /**
