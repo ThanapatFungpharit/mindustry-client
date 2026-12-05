@@ -57,11 +57,16 @@ object UploadDialog : BaseDialog("@client.uploadtitle") { // FINISHME: Somehow s
             } else {
                 if (true in imgs) Vars.ui.chatfrag.addMessage(Core.bundle["client.imagetoobig"]) // Any of the images was removed for being too large.
                 for (image in imgs[false] ?: emptyList()) {
-                    Main.send(ImageTransmission(id, image)) {
+                    val sent = Main.send(ImageTransmission(id, image)) {
                         image.dispose()
                         doneCount++
                         Log.debug("Thread is @", Thread.currentThread().name)
                         if (doneCount == imgs[false]!!.size) Core.app.post { Vars.ui.showInfoToast(Core.bundle["client.finisheduploading"], 3f) } // Thread safety doesn't exist
+                    }
+                    if (!sent) { // Too large even after compression, receivers would drop it
+                        image.dispose()
+                        doneCount++
+                        Vars.ui.chatfrag.addMessage(Core.bundle["client.imagetoobig"])
                     }
                 }
             }

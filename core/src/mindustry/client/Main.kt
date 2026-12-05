@@ -20,7 +20,6 @@ import mindustry.input.*
 import mindustry.ui.fragments.*
 import java.nio.file.Files
 import java.security.cert.*
-import java.util.Timer
 import java.util.concurrent.*
 import kotlin.concurrent.*
 import kotlin.math.*
@@ -254,7 +253,7 @@ object Main : ApplicationListener {
         }
 
         communicationClient.send(TlsRequestTransmission(cert.serialNumber, dstCert.serialNumber), onError = onError)
-        Timer().schedule(500L) { tlsPeers.add(Pair(commsClient, comms)) }
+        Timer.schedule({ tlsPeers.add(Pair(commsClient, comms)) }, 0.5f) // arc Timer: shared thread, task posted to the main thread
     }
 
     fun setPluginNetworking(enable: Boolean) {
@@ -272,8 +271,9 @@ object Main : ApplicationListener {
         }
     }
 
-    fun send(transmission: Transmission, onFinish: Runnable? = null) {
-        communicationClient.send(transmission, onFinish)
+    /** @return false if the transmission is too large to send */
+    fun send(transmission: Transmission, onFinish: Runnable? = null): Boolean {
+        return communicationClient.send(transmission, onFinish)
     }
 
     /** Uses [Tmp.v1], do not cache returned vec or call this function on non-main thread. */

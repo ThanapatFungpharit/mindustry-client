@@ -11,9 +11,13 @@ import java.util.*
 import java.util.concurrent.*
 import java.util.concurrent.locks.*
 import kotlin.concurrent.*
+import kotlin.math.*
 import kotlin.reflect.*
 
 object Packets {
+    /** Receivers drop transmissions made of more packets than this */
+    const val MAX_PACKETS = 500
+
     /** The list of registered types of [Transmission].  Transmissions MUST be registered here before use. */
     private val registeredTransmissionTypes = listOf<RegisteredTransmission<*>>(
         RegisteredTransmission(DummyTransmission::class, ::DummyTransmission),
@@ -130,13 +134,16 @@ object Packets {
         private var lastSent = Interval()
         /** A queue of packets waiting to be sent. */
         private val outgoing = LinkedList<OutgoingTransmission>()
-        /** A list of incoming connections.  Each transmission ID is mapped to a nullable list of bytearray segments. */
-        private val incoming = ConcurrentHashMap<Long, IncomingTransmission>()
+        /** A list of incoming connections.  Each (sender, transmission ID) is mapped to a nullable list of bytearray segments. Keyed by sender too so another player can't inject segments into someone else's transmission. */
+        private val incoming = ConcurrentHashMap<Pair<Int, Long>, IncomingTransmission>()
         /** A list of listeners to be run when a transmission is received. */
         private val listeners = CopyOnWriteArrayList<(transmission: Transmission, senderId: Int) -> Unit>()
         private val listenersLock = ReentrantLock()
 
-        data class IncomingTransmission(val segments: MutableList<ByteArray?>, var expirationTime: Instant)
+        class IncomingTransmission(val segments: Array<ByteArray?>, var expirationTime: Instant) {
+            /** Number of distinct segments received so far */
+            var received = 0
+        }
 
         init {
             communicationSystem.addListener(::handle)
@@ -182,33 +189,41 @@ object Packets {
                 if (header.transmissionType >= registeredTransmissionTypes.size)
                     throw IndexOutOfBoundsException("Transmission type ${header.transmissionType} not found!")
 
-                if (header.sequenceCount > 500) { // Too many packets
-                    incoming.remove(header.transmissionId)
+                val key = sender to header.transmissionId
+
+                if (header.sequenceCount > MAX_PACKETS) { // Too many packets
+                    incoming.remove(key)
                     return
                 }
 
                 if (header.expirationTime.isBefore(Main.ntp.instant())) { // Too old
-                    incoming.remove(header.transmissionId)
+                    incoming.remove(key)
                     return
                 }
 
-                val entry = incoming[header.transmissionId] ?: run {
+                val entry = incoming[key] ?: run {
                     if (incoming.size > 50) { Log.debug("Too many incoming transmissions"); return@run null }  // too many incoming connections
-                    incoming[header.transmissionId] = IncomingTransmission(MutableList(header.sequenceCount) { null }, Main.ntp.instant().plusSeconds(15))  // Create new incoming connection entry
-                    return@run incoming[header.transmissionId]
+                    IncomingTransmission(arrayOfNulls(header.sequenceCount), Main.ntp.instant().plusSeconds(15)).also { incoming[key] = it }  // Create new incoming connection entry
                 } ?: return
 
+                if (entry.segments[header.sequenceNumber] == null) entry.received++
                 entry.segments[header.sequenceNumber] = content
                 entry.expirationTime = Main.ntp.instant().plusSeconds(15)
 
-                if (!entry.segments.contains(null)) {
-                    val array = entry.segments.reduceRight { a, b -> a!! + b!! }!!  // Collapse the list of packet contents to the full byte array
+                if (entry.received == entry.segments.size) {
+                    // Collapse the packet contents into the full byte array with a single allocation
+                    val array = ByteArray(entry.segments.sumOf { it!!.size })
+                    var offset = 0
+                    for (segment in entry.segments) {
+                        segment!!.copyInto(array, offset)
+                        offset += segment.size
+                    }
                     val inflated = array.inflate(16 * 1024 * 1024) // Decompress the transmission (16MB max)
                     val transmission = registeredTransmissionTypes[header.transmissionType].constructor(inflated, header.transmissionId, sender)  // Deserialize the transmission
 
                     listenersLock.withLock {
                         for (listener in listeners) listener(transmission, sender)
-                        incoming.remove(header.transmissionId)
+                        incoming.remove(key)
                     }
                 }
             } catch (e: Exception) { Log.err(e) }
@@ -220,9 +235,10 @@ object Packets {
          * Splits the transmission into packets and queues them for sending.
          * @param transmission The transmission to be sent.
          * @param onFinish A lambda that will be run once it is sent, null by default.
-         * @param onError A lambda that will be run when no suitable message block is found.
+         * @param onError A lambda that will be run when no suitable message block is found or the transmission is too large.
+         * @return false if the transmission is too large to be received and was not queued
          */
-        fun send(transmission: Transmission, onFinish: Runnable? = null, onError: (() -> Unit)? = null) {
+        fun send(transmission: Transmission, onFinish: Runnable? = null, onError: (() -> Unit)? = null): Boolean {
             val type = registeredTransmissionTypes.indexOfFirst { it.type == transmission::class }
 
             if (transmission.secureOnly && !communicationSystem.secure) throw IllegalArgumentException("Communications system must be secure to send secure-only transmissions!")
@@ -233,14 +249,22 @@ object Packets {
             val usableBytesPerPacket = communicationSystem.MAX_LENGTH - Header.HEADER_SIZE
 
             // Compress the transmission and chunk it so it
-            val batches = transmission.serialize().compress().toList().chunked(usableBytesPerPacket) { it.toByteArray() }
+            val compressed = transmission.serialize().compress()
+            val count = (compressed.size + usableBytesPerPacket - 1) / usableBytesPerPacket
+            if (count > MAX_PACKETS) { // Receivers drop these, don't waste minutes sending it
+                Log.warn("Transmission @ is too large to send (@ bytes compressed, max @)", transmission::class.simpleName, compressed.size, MAX_PACKETS * usableBytesPerPacket)
+                onError?.invoke()
+                return false
+            }
 
             val packets = LinkedList<Packet>()
-            for ((index, content) in batches.withIndex()) {
-                packets.add(Packet(content, batches.size, index, transmission.id, type))
+            for (index in 0 until count) {
+                val start = index * usableBytesPerPacket
+                packets.add(Packet(compressed.copyOfRange(start, min(start + usableBytesPerPacket, compressed.size)), count, index, transmission.id, type))
             }
 
             outgoing.add(OutgoingTransmission(packets, onFinish, onError))
+            return true
         }
 
         fun removeListener(listener: (Transmission, Int) -> Unit) {

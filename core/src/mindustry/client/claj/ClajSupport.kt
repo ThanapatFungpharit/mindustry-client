@@ -47,12 +47,13 @@ object ClajSupport {
                 room?.close() ?: client.close()
             }
 
-            override fun received(connection: Connection?, obj: Any?) {
+            override fun received(connection: Connection?, obj: Any?) { // Runs on the network thread: UI and Call go through Core.app.post
                 room ?: return
                 if (obj is String) { // Cursed custom json packets
                     if (obj.startsWith("CLaJ")) {
-                        room.link = "$obj#$ip:$port"
-                        room.find<Label>("link").setText(room.link)
+                        val link = "$obj#$ip:$port"
+                        room.link = link // Set here, not posted, so a following "new" sees it
+                        Core.app.post { room.find<Label>("link").setText(link) }
                     } else if (obj == "new") {
                         try {
                             createRedirector(ip, port, room.link.substringBefore('#'), roomInt, clientInt++)
@@ -60,7 +61,7 @@ object ClajSupport {
                             Log.err("Exception caught while creating redirector", e)
                         }
                     }
-                    else Call.sendMessage(obj)
+                    else Core.app.post { Call.sendMessage(obj) }
                 }
             }
         })
