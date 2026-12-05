@@ -152,6 +152,25 @@ fun autoTargetFor(unit: Unit, current: Teamc?): Teamc? {
         else Vars.indexer.findEnemyTile(unit.team, unit.x, unit.y, unit.range(), true) { it is ShockMine.ShockMineBuild }
 }
 
+/**
+ * Repair auto-target for a unit other than the player's (helper bots): the nearest damaged building of its team within its
+ * range, like [autoShoot] picks, skipping the ones [taken] says someone else is repairing already, so that several healers
+ * spread out. Keeps [current] while it still needs repair and is in range.
+ */
+fun autoHealTargetFor(unit: Unit, current: Building?, taken: Boolf<Building>): Building? {
+    if (!unit.type.canHeal || !unit.hasWeapons()) return null
+    val inRange = { b: Building -> unit.within(b, unit.range() + 4f + b.hitSize() / 2f) }
+    if (current != null && current.isValid && current.team == unit.team && current.damaged() && inRange(current) && !taken.get(current)) return current
+    var best: Building? = null
+    var bestDst = Float.MAX_VALUE
+    for (b in Vars.indexer.getDamaged(unit.team)) {
+        if (!b.isValid || !inRange(b) || taken.get(b)) continue
+        val dst = b.dst2(unit)
+        if (dst < bestDst) { bestDst = dst; best = b }
+    }
+    return best
+}
+
 /** Where [unit] should aim to hit [target]: ahead of a moving target with the unit's main bullet, like [autoShoot] does. */
 fun autoAimFor(unit: Unit, target: Teamc): arc.math.geom.Position {
     val bullet = aimBullet(unit)

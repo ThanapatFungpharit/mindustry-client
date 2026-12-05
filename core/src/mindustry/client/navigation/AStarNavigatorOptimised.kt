@@ -177,8 +177,9 @@ object AStarNavigatorOptimised : Navigator() {
                 for (j in Geometry.d4x.indices) {
                     val x = curr.x + Geometry.d4x[j]
                     val y = curr.y + Geometry.d4y[j]
+                    if (!Structs.inBounds(x, y, tileWidth, tileHeight)) continue // Indexing first would throw (or wrap rows) at the map edge
                     val cell = cell(x, y)
-                    if (Structs.inBounds(x, y, tileWidth, tileHeight) && cell.blocked) nearWall = true;
+                    if (cell.blocked) nearWall = true
                     else if (cell == start) nearStart = true
                 }
                 //Don't relax nodes that are right next to the start AND next to a wall

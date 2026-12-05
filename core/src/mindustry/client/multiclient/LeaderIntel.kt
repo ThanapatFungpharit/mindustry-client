@@ -23,6 +23,9 @@ object LeaderIntel {
     /** The enemy the main player is shooting at, if any: auto-shoot's target, or whatever is under the aim. Bots lead it. */
     var target: Teamc? = null
         private set
+    /** The damaged building of their own team the main player is repairing, by auto-target or by hand, if any. */
+    var healTarget: Building? = null
+        private set
     /** Whether the main player has build plans queued and building isn't paused. */
     var building = false
         private set
@@ -76,6 +79,8 @@ object LeaderIntel {
         }
         target = if (!shooting) null else autoShootTarget?.takeIf { it.team() != player.team() && valid(it) }
             ?: Units.closestTarget(player.team(), aimX, aimY, PICK_RADIUS)?.takeIf(::valid)
+        healTarget = if (!shooting || !unit.type.canHeal) null else ((autoShootTarget as? Building) ?: world.buildWorld(aimX, aimY))
+            ?.takeIf { it.isValid && it.team == player.team() && it.damaged() }
         // A cancelled plan must be dropped by the bots at once, not after the next timed re-plan
         changed = shooting != wasShooting || building != wasBuilding || buildPaused != wasPaused || planCount < oldCount
 

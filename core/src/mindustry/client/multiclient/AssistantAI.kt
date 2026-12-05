@@ -12,8 +12,8 @@ import mindustry.gen.*
 import mindustry.gen.Unit
 
 /**
- * Helper controller for a bot's shadow unit: it works for the main player and never strays more than
- * [BotCoordinator.LEASH] from them. It reuses [AIController]'s movement and weapon code, and the
+ * Helper controller for a bot's shadow unit: it works for the main player and stays within
+ * [BotCoordinator.LEASH] of them, except to build their plans or mine. It reuses [AIController]'s movement and weapon code, and the
  * [BotCoordinator] decides what each bot works on. Like the client's [mindustry.client.navigation.AssistPath], a
  * following bot copies the main player's shooting and mining and circles them using the assist settings. It only writes to the detached shadow unit. [BotPlayer] turns the
  * shadow's state into client snapshots, and the server then moves, builds, mines and shoots for the bot's real player.
@@ -71,9 +71,9 @@ class AssistantAI(private val bot: BotPlayer) : AIController() {
 
         // A transfer to copy comes first, except for MINE mode miners, which run their own trips
         if (bot.task == BotTask.MINE || !runErrand()) {
-            if (bot.task != BotTask.MINE) travel.reset()
+            if (bot.task != BotTask.MINE && bot.task != BotTask.BUILD) travel.reset()
             when (bot.task) {
-                BotTask.BUILD -> build(leader)
+                BotTask.BUILD -> build()
                 BotTask.FIGHT -> fight(leader)
                 BotTask.MINE -> mine()
                 BotTask.FOLLOW -> follow(leader)
@@ -99,12 +99,24 @@ class AssistantAI(private val bot: BotPlayer) : AIController() {
      */
     override fun updateTargeting() {
         wantsFire = false
+        bot.healTarget = null
         // Players can't shoot while building or mining
         if (bot.task == BotTask.BUILD || bot.task == BotTask.MINE || !unit.hasWeapons()) {
             holdFire()
             return
         }
+        val leaderHeal = LeaderIntel.healTarget
         when {
+            // The main player is repairing: each healing bot repairs a different damaged building, and only joins the main
+            // player's when there are none left in its range
+            leaderHeal != null && unit.type.canHeal -> {
+                target = null
+                autoTarget = null
+                val heal = pickHeal(leaderHeal) ?: leaderHeal
+                bot.healTarget = heal
+                unit.aim(heal.x, heal.y)
+                wantsFire = unit.within(heal, unit.range() + heal.hitSize() / 2f)
+            }
             LeaderIntel.shooting -> {
                 // Shoot what the main player shoots, which also covers buildings an enemy scan would miss
                 target = null
@@ -127,12 +139,30 @@ class AssistantAI(private val bot: BotPlayer) : AIController() {
                     unit.aim(aim.x, aim.y)
                     wantsFire = true
                 }
+                // Nothing to shoot: repair, like the main player's auto-target, each bot its own building
+                if (autoTarget == null && unit.type.canHeal) pickHeal(null)?.let {
+                    bot.healTarget = it
+                    unit.aim(it.x, it.y)
+                    wantsFire = true
+                }
             }
             else -> autoTarget = null // Not the bot's call: it holds fire until the main player shoots
         }
         // Boosted mechs can't shoot: they land first (see updateMovement)
         unit.isShooting = wantsFire && !(unit.type.canBoost && unit.isFlying)
         if (!wantsFire) target = null
+    }
+
+    /**
+     * A damaged building in range for this bot to repair that the main player ([leaderHeal]) and the other bots aren't
+     * repairing already. Re-picked on a timer; until then the current one is kept while it still needs repair.
+     */
+    private var healPick: Building? = null
+    private fun pickHeal(leaderHeal: Building?): Building? {
+        val taken = arc.func.Boolf<mindustry.gen.Building> { b -> b === leaderHeal || MultiClient.bots.contains { it !== bot && it.healTarget === b } }
+        val current = healPick?.takeIf { it.isValid && it.damaged() && !taken.get(it) }
+        if (current == null || timer.get(timerTarget2, 20f)) healPick = autoHealTargetFor(unit, current, taken)
+        return healPick
     }
 
     private fun holdFire() {
@@ -157,17 +187,19 @@ class AssistantAI(private val bot: BotPlayer) : AIController() {
         return unit.speed() * strafe * 0.95f
     }
 
-    private fun build(leader: Unit) {
+    private fun build() {
         unit.plans.clear()
         if (bot.assigned.isEmpty) return
         // Re-sort rarely, so the build beam doesn't flick between plans as the bot moves
         if (timer.get(timerTarget4, 60f)) bot.assigned.sort { p -> p.dst2(unit) }
         bot.assigned.each { unit.plans.addLast(it) }
         val plan = unit.plans.first()
+        val tile = plan.tile() ?: return
         val range = Math.min(unit.type.buildRange - unit.type.hitSize * 2f, 220f)
-        // The main player moved away from this work: go with them, the coordinator drops the plans once they're out of range
-        if (!plan.within(leader, BotCoordinator.LEASH + tilesize * 4f)) return follow(leader)
-        moveTo(plan.tile() ?: return, range, 20f)
+        // However far the plan is, go there, by a route around enemy fire. A plan inside enemy fire can't be reached
+        // safely, so the bot goes straight for it, as the main player asked for it
+        if (BotThreats.at(BotThreats.get(unit.type), tile.worldx(), tile.worldy()) != null) moveTo(tile, range, 20f)
+        else if (travel.moveTo(tile, range)) unit.vel.scl(Mathf.clamp(1f - 0.2f * Time.delta)) // In range: hold position
     }
 
     private fun fight(leader: Unit) {
@@ -189,6 +221,8 @@ class AssistantAI(private val bot: BotPlayer) : AIController() {
      * Otherwise it aims at the main player's aim point.
      */
     private fun sharedAim(): Vec2 {
+        // Repairing: go for this bot's own building, not the main player's
+        bot.healTarget?.let { return aimPos.set(it) }
         val t = LeaderIntel.target
         val bullet = unit.type.weapons.firstOpt()?.bullet
         if (t == null) return aimPos.set(LeaderIntel.aimX, LeaderIntel.aimY)
@@ -254,7 +288,8 @@ class AssistantAI(private val bot: BotPlayer) : AIController() {
         }
         unit.mineTile = null
         if (!travel.moveTo(e.build, itemTransferRange - tilesize * 2f)) return true
-        if (item == null) bot.depositInto(e.build) else bot.requestItem(e.build, item, unit.type.itemCapacity - stack.amount)
+        if (item == null) { if (!bot.depositInto(e.build)) return true } // Wait out the deposit limit rather than be rejected
+        else bot.requestItem(e.build, item, unit.type.itemCapacity - stack.amount)
         bot.errand = null
         return true
     }

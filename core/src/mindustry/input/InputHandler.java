@@ -200,6 +200,7 @@ public abstract class InputHandler implements InputProcessor, GestureListener{
     @Remote(called = Loc.server, unreliable = true)
     public static void takeItems(Building build, Item item, int amount, Unit to){
         if(to == null || build == null) return;
+        mindustry.client.utils.AutoTransfer.serverStackChanged(to); // Client related
 
         int removed = build.removeStack(item, Math.min(to.maxAccepted(item), amount));
         if(removed == 0) return;
@@ -280,6 +281,7 @@ public abstract class InputHandler implements InputProcessor, GestureListener{
 
     @Remote(called = Loc.server, unreliable = true)
     public static void transferItemTo(@Nullable Unit unit, Item item, int amount, float x, float y, Building build){
+        mindustry.client.utils.AutoTransfer.serverStackChanged(unit); // Client related
         if(build == null || build.items == null || item == null) return;
 
         if(unit != null && unit.item() == item) unit.stack.amount = Math.max(unit.stack.amount - amount, 0);
@@ -2679,6 +2681,7 @@ public abstract class InputHandler implements InputProcessor, GestureListener{
             if(build.allowDeposit() && canDepositItem(build)){
                 if(Navigation.state == NavigationState.RECORDING) Navigation.addWaypointRecording(new ItemDropoffWaypoint(build)); // FINISHME: This is going to be problematic
                 Call.transferInventory(player, invBuild);
+                mindustry.client.utils.AutoTransfer.localDeposits.record(); // Client related
                 itemDepositCooldown = state.rules.itemDepositCooldown;
             }
         }else if(invBuild == null || !invBuild.block.hasItems){

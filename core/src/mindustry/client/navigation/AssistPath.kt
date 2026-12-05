@@ -8,6 +8,7 @@ import arc.util.*
 import mindustry.Vars.*
 import mindustry.client.ClientVars.*
 import mindustry.client.communication.*
+import mindustry.client.utils.*
 import mindustry.entities.units.*
 import mindustry.game.*
 import mindustry.gen.*
@@ -36,6 +37,7 @@ class AssistPath(val assisting: Player?, val type: Type = Type.Regular, var circ
                 val assisting = (Navigation.currentlyFollowing as? AssistPath)?.assisting ?: return@on
                 if (it.player != assisting || ratelimitRemaining <= 1) return@on
                 Call.transferInventory(player, it.tile)
+                AutoTransfer.localDeposits.record()
             }
             Events.on(EventType.WithdrawEvent::class.java) {
                 val assisting = (Navigation.currentlyFollowing as? AssistPath)?.assisting ?: return@on
@@ -85,6 +87,7 @@ class AssistPath(val assisting: Player?, val type: Type = Type.Regular, var circ
                 if (core != null && com.mineTile().drop() != null && player.unit().within(core, player.unit().type.range) && !player.unit().acceptsItem(com.mineTile().drop())) {
                     if (core.acceptStack(player.unit().stack.item, player.unit().stack.amount, player.unit()) > 0 && transferTimer.get(60F)) {
                         Call.transferInventory(player, core)
+                        AutoTransfer.localDeposits.record()
                     }
                 }
             } else {

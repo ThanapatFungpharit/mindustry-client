@@ -98,6 +98,7 @@ class MinePath @JvmOverloads constructor(
             if (player.within(core, itemTransferRange - tilesize * 10) && timer[30f]) {
                 player.unit().mineTile = null
                 Call.transferInventory(player, core)
+                AutoTransfer.localDeposits.record()
 
                 // idle at core if cap < 0 (never switch to build path)
                 if (core.items[bestItem] >= maxCap && cap < 0) {

@@ -6,6 +6,7 @@ import arc.graphics.g2d.*
 import arc.struct.*
 import arc.util.*
 import mindustry.Vars.*
+import mindustry.client.utils.*
 import mindustry.game.EventType.*
 import mindustry.graphics.*
 import mindustry.ui.*
@@ -15,7 +16,8 @@ import mindustry.ui.*
  * the main player Poly-style. See [BotPlayer] (one bot), [AssistantAI] (its behaviour) and [BotCoordinator] (task split).
  */
 object MultiClient {
-    enum class Mode { AUTO, FOLLOW, BUILD, FIGHT, MINE }
+    /** AUTO: the bots pick the most useful work themselves. ASSIST: they only copy what the main player does. */
+    enum class Mode { AUTO, ASSIST }
 
     val bots = Seq<BotPlayer>()
     /** Saved between sessions. AUTO, where each bot decides what is most useful, is the default. */
@@ -36,6 +38,7 @@ object MultiClient {
     val maxBots get() = Core.settings.getInt("multiclient-max", 6)
 
     fun init() {
+        // Settings saved by older versions may name a mode that no longer exists (follow, build...): those fall back to AUTO
         mode = Mode.entries.find { it.name.equals(Core.settings.getString("multiclient-mode", "auto"), true) } ?: Mode.AUTO
         Events.on(ClientServerConnectEvent::class.java) {
             removeAll("main client changed server")
@@ -44,13 +47,15 @@ object MultiClient {
         }
         // AssistPath behaviour: when the main player deposits into or takes from a building, the bots helping them do the
         // same, walking over first if it's out of their reach. Miners in MINE mode are busy with their own trips.
+        // Not for the main player's auto transfer: the server reports those back too, but the bots run their own, planned
+        // together with it (copying it would only send them to buildings it has just filled)
         Events.on(DepositEvent::class.java) { e ->
-            if (e.player == player && e.tile != null) bots.each {
+            if (e.player == player && e.tile != null && !AutoTransfer.isOwnEcho(e.tile, true)) bots.each {
                 if (it.active && it.task != BotTask.MINE) it.errand = Errand(e.tile, null, Time.millis() + ERRAND_MS)
             }
         }
         Events.on(WithdrawEvent::class.java) { e ->
-            if (e.player == player && e.tile != null && e.item != null) bots.each {
+            if (e.player == player && e.tile != null && e.item != null && !AutoTransfer.isOwnEcho(e.tile, false)) bots.each {
                 if (it.active && it.task != BotTask.MINE) it.errand = Errand(e.tile, e.item, Time.millis() + ERRAND_MS)
             }
         }

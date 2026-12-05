@@ -1,6 +1,7 @@
 package mindustry.client.autodrill;
 
 import arc.Core;
+import arc.math.Mathf;
 import arc.math.geom.Point2;
 import arc.struct.IntIntMap;
 import arc.struct.IntMap;
@@ -17,6 +18,7 @@ import mindustry.entities.units.BuildPlan;
 import mindustry.game.Team;
 import mindustry.type.Item;
 import mindustry.world.Tile;
+import mindustry.world.blocks.distribution.BufferedItemBridge;
 import mindustry.world.blocks.distribution.ItemBridge;
 import mindustry.world.blocks.production.Drill;
 
@@ -85,49 +87,25 @@ public class BridgeDrill {
         }
         if (nodes.isEmpty()) return;
 
-        // --- Phase 3: outlet ---
-        // Ideal: one grid step beyond the outermost candidate in the output direction.
-        // If that tile is blocked, try other distances within bridge range, then slide
-        // sideways, so a single rock or building does not cancel the whole layout.
-        int outerPos = -1, outerVal = Integer.MIN_VALUE;
-        for (IntSet.IntSetIterator it = new IntSet.IntSetIterator(nodes); it.hasNext; ) {
-            int p = it.next();
-            int v = direction.primaryAxis(new Point2(Point2.x(p), Point2.y(p)));
-            if (v > outerVal) {
-                outerVal = v;
-                outerPos = p;
-            }
-        }
-        int ox = Point2.x(outerPos), oy = Point2.y(outerPos);
-        int outletPos = -1;
-        // grid spacing (3) first, then the remaining distances within bridge range
-        IntSeq distances = new IntSeq();
-        if (range >= 3) distances.add(3);
-        for (int d = 1; d <= range; d++) if (d != 3) distances.add(d);
-        search:
-        for (int side = 0; side <= 2; side++) {
-            for (int sign : side == 0 ? new int[]{1} : new int[]{1, -1}) {
-                for (int di = 0; di < distances.size; di++) {
-                    int dist = distances.get(di);
-                    int cx = ox + direction.p.x * dist + direction.p.y * side * sign;
-                    int cy = oy + direction.p.y * dist + direction.p.x * side * sign;
-                    if (Vars.world.tile(cx, cy) == null || !grid.canPlace(bridge, cx, cy, 0)) continue;
-                    // a sideways outlet must still be in line with something to link from
-                    if (side != 0 && !hasAlignedNode(nodes, cx, cy, range)) continue;
-                    outletPos = Point2.pack(cx, cy);
-                    break search;
-                }
-            }
-        }
-        if (outletPos == -1) {
+        // --- Phase 3: outlets ---
+        // One bridge chain moves only so many items per second. If the drills would mine more than that, the patch is
+        // split along the output side into groups of equal output, each with its own outlet (when enabled).
+        int outletCount = outletCount(drillOres, drill, source.drop(), bridge);
+        IntSeq outlets = findOutlets(nodes, drillPlans, drillOres, direction, grid, range, outletCount);
+        if (outlets.isEmpty()) {
             Log.warn("[AutoDrill] BridgeDrill: no free outlet tile toward @", direction);
             return;
         }
-        nodes.add(outletPos);
+        IntSet outletSet = new IntSet();
+        IntSet roots = new IntSet();
+        for (int i = 0; i < outlets.size; i++) {
+            nodes.add(outlets.get(i));
+            outletSet.add(outlets.get(i));
+            roots.add(outlets.get(i));
+        }
+        if (Util.DEBUG) Log.info("[AutoDrill] BridgeDrill: " + outlets.size + "/" + outletCount + " outlets");
 
         // Existing bridges of our team near the patch can also take items.
-        IntSet roots = new IntSet();
-        roots.add(outletPos);
         addExistingBridges(nodes, roots, team, range);
 
         // --- Phase 4: route the bridge network (BFS from the outlet) ---
@@ -201,7 +179,7 @@ public class BridgeDrill {
         for (IntMap.Entry<IntSeq> e : blockedDirs) {
             for (int p = e.key; p != -1; p = parent.get(p, -1)) {
                 if (roots.contains(p)) {
-                    if (p == outletPos) used.add(p);
+                    if (outletSet.contains(p)) used.add(p);
                     break;
                 }
                 if (!used.add(p)) break; // rest of this route is already collected
@@ -220,10 +198,10 @@ public class BridgeDrill {
         order.sort(p -> depth.get(p, 0));
 
         for (int p : order) {
-            if (roots.contains(p) && p != outletPos) continue; // existing bridge, leave as is
+            if (roots.contains(p) && !outletSet.contains(p)) continue; // existing bridge, leave as is
             int x = Point2.x(p), y = Point2.y(p);
             Point2 config;
-            if (p == outletPos) {
+            if (outletSet.contains(p)) {
                 config = new Point2();
             } else {
                 int target = parent.get(p);
@@ -242,6 +220,103 @@ public class BridgeDrill {
             Log.info("[AutoDrill] BridgeDrill: committed " + allPlans.size + " plans, dropped "
                 + dropped + " unreachable drills");
         }
+    }
+
+    /** How many outlets the drills need so no bridge chain is overloaded; 1 when multiple outlets are disabled. */
+    private static int outletCount(IntIntMap drillOres, Drill drill, Item item, ItemBridge bridge) {
+        if (item == null || !Core.settings.getBool("autodrill-multiple-outlets", true)) return 1;
+        int ores = 0;
+        for (IntIntMap.Entry e : drillOres) ores += e.value;
+        float rate = 60f / drill.getDrillTime(item) * ores; // items/second of the whole patch
+        float capacity = bridge instanceof BufferedItemBridge b ? b.displayedSpeed : 60f / Math.max(bridge.transportTime, 1f);
+        return Math.max(1, Mathf.ceil(rate / capacity));
+    }
+
+    /**
+     * Finds up to [count] outlets. The drills are sorted along the output side and split into [count] groups of equal
+     * ore; each group gets an outlet beyond its outermost node. A group whose outlet is blocked just routes to the others.
+     */
+    private static IntSeq findOutlets(IntSet nodes, Seq<BuildPlan> drillPlans, IntIntMap drillOres, Direction direction,
+                                      PlacementGrid grid, int range, int count) {
+        IntSeq outlets = new IntSeq();
+        if (count <= 1) {
+            int o = findOutlet(nodes, Integer.MIN_VALUE, Integer.MAX_VALUE, direction, grid, range, outlets);
+            if (o != -1) outlets.add(o);
+            return outlets;
+        }
+
+        Seq<BuildPlan> sorted = drillPlans.copy();
+        sorted.sort(p -> direction.secondaryAxis(new Point2(p.x, p.y)));
+        int total = 0;
+        for (BuildPlan p : sorted) total += drillOres.get(Point2.pack(p.x, p.y), 1);
+
+        int acc = 0, group = 1, lo = Integer.MIN_VALUE;
+        for (int i = 0; i < sorted.size; i++) {
+            BuildPlan p = sorted.get(i);
+            acc += drillOres.get(Point2.pack(p.x, p.y), 1);
+            int sa = direction.secondaryAxis(new Point2(p.x, p.y));
+            boolean last = i == sorted.size - 1;
+            int nextSa = last ? Integer.MAX_VALUE : direction.secondaryAxis(new Point2(sorted.get(i + 1).x, sorted.get(i + 1).y));
+            // close a group once it holds its share, but never between drills in the same column
+            if (!last && (nextSa == sa || (long)acc * count < (long)total * group)) continue;
+            int hi = last ? Integer.MAX_VALUE : (sa + nextSa) / 2 + 1;
+            int o = findOutlet(nodes, lo, hi, direction, grid, range, outlets);
+            if (o != -1) outlets.add(o);
+            lo = hi;
+            group++;
+        }
+        return outlets;
+    }
+
+    /**
+     * Outlet for the nodes whose side-axis position is in [lo, hi): ideally one grid step beyond the outermost of them
+     * in the output direction. If that tile is blocked, try other distances within bridge range, then slide sideways,
+     * so a single rock or building does not cancel the whole layout. Never next to one of the [taken] outlets.
+     * @return the outlet position, or -1 if there is none
+     */
+    private static int findOutlet(IntSet nodes, int lo, int hi, Direction direction, PlacementGrid grid, int range, IntSeq taken) {
+        int outerPos = -1, outerVal = Integer.MIN_VALUE;
+        for (IntSet.IntSetIterator it = new IntSet.IntSetIterator(nodes); it.hasNext; ) {
+            int p = it.next();
+            Point2 pt = new Point2(Point2.x(p), Point2.y(p));
+            int sa = direction.secondaryAxis(pt);
+            if (sa < lo || sa >= hi) continue;
+            int v = direction.primaryAxis(pt);
+            if (v > outerVal) {
+                outerVal = v;
+                outerPos = p;
+            }
+        }
+        if (outerPos == -1) return -1;
+        int ox = Point2.x(outerPos), oy = Point2.y(outerPos);
+        // grid spacing (3) first, then the remaining distances within bridge range
+        IntSeq distances = new IntSeq();
+        if (range >= 3) distances.add(3);
+        for (int d = 1; d <= range; d++) if (d != 3) distances.add(d);
+        for (int side = 0; side <= 2; side++) {
+            for (int sign : side == 0 ? new int[]{1} : new int[]{1, -1}) {
+                for (int di = 0; di < distances.size; di++) {
+                    int dist = distances.get(di);
+                    int cx = ox + direction.p.x * dist + direction.p.y * side * sign;
+                    int cy = oy + direction.p.y * dist + direction.p.x * side * sign;
+                    if (Vars.world.tile(cx, cy) == null || !grid.canPlace(Blocks.itemBridge, cx, cy, 0)) continue;
+                    // a sideways outlet must still be in line with something to link from
+                    if (side != 0 && !hasAlignedNode(nodes, cx, cy, range)) continue;
+                    // touching outlets would dump into each other
+                    if (nearTaken(taken, cx, cy)) continue;
+                    return Point2.pack(cx, cy);
+                }
+            }
+        }
+        return -1;
+    }
+
+    private static boolean nearTaken(IntSeq taken, int x, int y) {
+        for (int i = 0; i < taken.size; i++) {
+            int t = taken.get(i);
+            if (Math.abs(Point2.x(t) - x) <= 1 && Math.abs(Point2.y(t) - y) <= 1) return true;
+        }
+        return false;
     }
 
     /**

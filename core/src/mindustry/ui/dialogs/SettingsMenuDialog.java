@@ -518,6 +518,7 @@ public class SettingsMenuDialog extends BaseDialog{
         client.sliderPref("autodrill-airblast-min-ores", 9, 1, 16, 1, String::valueOf);
         client.sliderPref("autodrill-optimization-quality", 2, 1, 10, 1, String::valueOf);
         client.checkPref("autodrill-place-water-extractors", true);
+        client.checkPref("autodrill-multiple-outlets", true);
         client.sliderPref("autodrill-tile-max-tiles", 300, 25, 1000, 25, String::valueOf);
         client.sliderPref("autodrill-tile-min-efficiency", 50, 0, 100, 5, i -> i + "%");
         client.checkPref("autodrill-tile-power-nodes", true);

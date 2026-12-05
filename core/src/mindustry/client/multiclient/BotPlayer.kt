@@ -24,8 +24,9 @@ class Errand(@JvmField val build: Building, @JvmField val item: Item?, @JvmField
 class BotPlayer(val identity: BotIdentity, ip: String, port: Int) {
     val connection = BotConnection(identity, ip, port)
     val ai = AssistantAI(this)
-    /** The bot's own auto transfer, on while the main player has theirs on. */
-    private val autoTransfer = AutoTransfer(BotTransferActor(this))
+    val transferActor = BotTransferActor(this)
+    /** The bot's own auto transfer, on while the main player has theirs on; planned together with the main player's and the other bots'. */
+    private val autoTransfer = AutoTransfer(transferActor)
 
     /** Position in [MultiClient.bots], used for formation slots. */
     var index = 0
@@ -37,7 +38,11 @@ class BotPlayer(val identity: BotIdentity, ip: String, port: Int) {
     // Set by the coordinator
     var task = BotTask.FOLLOW
     val assigned = Seq<BuildPlan>()
+    /** [assigned] holds one plan someone else is building, which this bot helps with to speed it up (see BotCoordinator.helpBuild). */
+    var helping = false
     var target: Teamc? = null
+    /** The damaged building this bot repairs, so that other healing bots pick different ones. Set by [AssistantAI]. */
+    var healTarget: Building? = null
     var mineItem: Item? = null
     var ore: Tile? = null
     /** A transfer to copy, done by [AssistantAI] when it reaches [Errand.build]. */
@@ -50,6 +55,8 @@ class BotPlayer(val identity: BotIdentity, ip: String, port: Int) {
     private var confirmedAt = -1L
 
     val player: Player? get() = if (playerId == -1) null else Groups.player.getByID(playerId)
+    /** The id of the bot's unit on the server, which [shadow] stands in for; -1 without one. */
+    val realUnitId get() = shadowUnitId
     val active get() = shadow != null && connection.state == BotConnection.State.CONFIRMED
 
     init {
@@ -149,15 +156,21 @@ class BotPlayer(val identity: BotIdentity, ip: String, port: Int) {
 
     /** Hand the carried items to [core]; the server checks range and fills in the player. */
     fun deposit(core: Building) {
-        if (!timer.get(1, 60f)) return
+        if (!transferActor.deposits.ready() || !timer.get(1, 60f)) return
         depositInto(core)
     }
 
-    /** Put the carried items into [build] (AssistPath mirrors the main player's deposits this way). */
-    fun depositInto(build: Building) {
-        val s = shadow ?: return
-        if (s.stack.amount <= 0 || !s.within(build, itemTransferRange)) return
+    /**
+     * Put the carried items into [build] (AssistPath mirrors the main player's deposits this way).
+     * @return false while the server's deposit limit doesn't allow it yet, true once sent (or when there's nothing to send)
+     */
+    fun depositInto(build: Building): Boolean {
+        val s = shadow ?: return true
+        if (s.stack.amount <= 0 || !s.within(build, itemTransferRange)) return true
+        if (!transferActor.deposits.ready()) return false
         connection.send(TransferInventoryCallPacket().apply { this.build = build }, true)
+        transferActor.deposits.record()
+        return true
     }
 
     /** Take [item] from [build], like the main player just did. */
@@ -171,6 +184,7 @@ class BotPlayer(val identity: BotIdentity, ip: String, port: Int) {
         shadow = null
         shadowUnitId = -1
         assigned.clear()
+        helping = false
         target = null
         ore = null
         errand = null

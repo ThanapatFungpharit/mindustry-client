@@ -26,24 +26,41 @@ import kotlin.math.*
 /**
  * An auto transfer setup based on Ferlern/extended-ui. [actor] is whose unit does the transfers: the main player by default,
  * or a helper bot, which runs its own copy with its own unit, connection and rate limit.
+ *
+ * Every copy plans whole trips: which item to take, and which buildings it goes to, taking exactly what those buildings
+ * can use so nothing has to be carried back. The trips are shared through [TransferPlanner], so the main player and the
+ * bots split the work instead of racing for the same building. Deposits are paced by a model of the server's deposit
+ * limit ([DepositLimiter]), and the next action is sent without waiting for the server to answer the last one: the server
+ * handles them in order, and the expected inventory is used meanwhile.
  */
 class AutoTransfer(private val actor: Actor = Actor.Local) {
     /** Who transfers: their unit, and how their actions reach the server. */
     interface Actor {
         /** The unit doing the transfers, or null when there is none. */
         fun unit(): mindustry.gen.Unit?
+        /** The id of the server's copy of [unit], whose inventory updates the server sends. */
+        fun unitId(): Int = unit()?.id ?: -1
         fun transferInventory(build: Building)
         fun requestItem(build: Building, item: Item, amount: Int)
         /** Whether an action can be sent without hitting the server's rate limit. */
         fun canAct(): Boolean
+        /** This player's deposit limit. */
+        val deposits: DepositLimiter
         /** Whether this is the main player, whose own navigation (e.g. [MinePath]) affects transfers. */
         val local: Boolean get() = false
 
         object Local : Actor {
             override fun unit(): mindustry.gen.Unit? = player.unit()
-            override fun transferInventory(build: Building) = Call.transferInventory(player, build)
-            override fun requestItem(build: Building, item: Item, amount: Int) = Call.requestItem(player, build, item, amount)
+            override fun transferInventory(build: Building) {
+                noteEcho(build, true)
+                Call.transferInventory(player, build)
+            }
+            override fun requestItem(build: Building, item: Item, amount: Int) {
+                noteEcho(build, false)
+                Call.requestItem(player, build, item, amount)
+            }
             override fun canAct() = ratelimitRemaining > 1 // Leave one config for other stuff
+            override val deposits get() = localDeposits
             override val local get() = true
         }
     }
@@ -66,6 +83,9 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
         /** Buildings filled at least this much (0-1) that won't run out soon are considered sufficiently supplied */
         var satisfiedFill = -1F
 
+        /** The main player's deposit limit, shared with their manual deposits and other client features that deposit. */
+        @JvmField val localDeposits = DepositLimiter()
+
         /** Urgency of a building that can't run its next cycle */
         private const val CRITICAL = 4F
         /** Urgency multiplier for buildings that can't consume right now (disabled, output blocked) */
@@ -82,12 +102,21 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
         private const val MIN_SAMPLE_TICKS = 60F
         /** Ticks before consumption data of buildings that haven't been seen is dropped */
         private const val TRACKER_TTL = 60F * 60F
-        /** Extra spacing between deposits on top of the server's cooldown, to absorb network jitter */
-        private const val DEPOSIT_MARGIN_MS = 80L
-        /** Give up waiting for the server to update our inventory after this long (lost packet, refused request) */
+        /** Give up waiting for the server to answer an action after this long (lost packet, refused request) */
         private const val RESPONSE_TIMEOUT_MS = 1000L
+        /** Most actions sent ahead of the server's answers */
+        private const val MAX_PENDING = 2
+        /** Most buildings one trip serves: each costs a deposit, and the stock seen when planning gets old */
+        private const val MAX_STOPS = 4
         /** Ticks between taking items and depositing them while draining */
         private const val DRAIN_DEPOSIT_DELAY = 30F
+        private const val ECHO_MS = 3000L
+
+        /** How many inventory updates the server has sent for each unit (see [serverStackChanged]). */
+        private val responses = IntIntMap()
+        /** Recent actions of the main player's auto transfer, as building positions, true for deposits. */
+        private val echoes = Seq<Echo>()
+        private class Echo(val pos: Int, val deposit: Boolean, val time: Long)
 
         fun init() {
             // Main settings
@@ -95,13 +124,40 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
             fromCores = Core.settings.getBool("autotransfer-fromcores", true)
             fromContainers = Core.settings.getBool("autotransfer-fromcontainers", true)
             minCoreItems = Core.settings.getInt("autotransfer-mincoreitems", 100)
-            delay = Core.settings.getFloat("autotransfer-transferdelay", 10F) // Ticks between scans, actions are paced by the server's deposit cooldown
+            delay = Core.settings.getFloat("autotransfer-transferdelay", 10F) // Ticks between scans, actions are paced by the server's deposit limit
             minTransferTotal = Core.settings.getInt("autotransfer-mintransfertotal", 10)
             minTransfer = Core.settings.getInt("autotransfer-mintransfer", 2)
             satisfiedFill = Core.settings.getInt("autotransfer-satisfiedpercent", 60).coerceIn(0, 100) / 100F
             // Drain settings, undocumented for now as drain is still experimental
             drain = Core.settings.getBool("autotransfer-drain", false)
             drainToContainers = Core.settings.getBool("autotransfer-draintocontainers", false)
+        }
+
+        /** Called when the server changes [unit]'s inventory in answer to a deposit or withdrawal (takeItems, transferItemTo). */
+        @JvmStatic
+        fun serverStackChanged(unit: mindustry.gen.Unit?) {
+            if (unit == null) return
+            if (responses.size > 512) responses.clear() // Ids of long dead units
+            responses.increment(unit.id)
+        }
+
+        private fun noteEcho(build: Building, deposit: Boolean) {
+            val now = Time.millis()
+            echoes.removeAll { now - it.time > ECHO_MS }
+            echoes.add(Echo(build.pos(), deposit, now))
+        }
+
+        /**
+         * Whether a deposit or withdrawal of the main player that the server reports back was made by their auto transfer,
+         * rather than by hand. Helper bots copy only the manual ones; they run their own auto transfer.
+         */
+        @JvmStatic
+        fun isOwnEcho(build: Building, deposit: Boolean): Boolean {
+            val now = Time.millis()
+            val i = echoes.indexOf { it.pos == build.pos() && it.deposit == deposit && now - it.time <= ECHO_MS }
+            if (i == -1) return false
+            echoes.remove(i)
+            return true
         }
     }
 
@@ -112,28 +168,43 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
     /** Raw amount of each item wanted by buildings that actually need it */
     val counts = IntArray(content.items().size)
     val ammoCounts = IntArray(content.items().size)
-    /** [counts] weighted by how urgently each building needs the item */
-    val scores = FloatArray(content.items().size)
-    val ammoScores = FloatArray(content.items().size)
-    val dpsCounts = FloatArray(content.items().size)
     var core: Building? = null
     var justTransferred = false
-    private var lastDeposit = 0L
-    private var waitUntil = 0L
-    private var waitItem: Item? = null
-    private var waitAmount = 0
+    /** Highest damage of the ammo turrets in range want, to judge each ammo against */
+    private var maxAmmoDps = 0F
+
+    /** What we will hold once the server has handled everything we sent: [pending] predictions, else the real inventory. */
+    private var stackItem: Item? = null
+    private var stackAmount = 0
+    /** Predicted inventory after each action the server hasn't answered yet, oldest first */
+    private val pendingItems = arrayOfNulls<Item>(MAX_PENDING)
+    private val pendingAmounts = IntArray(MAX_PENDING)
+    private var pending = 0
+    /** Server answers counted for our unit when the oldest pending action was sent */
+    private var answeredBase = 0
+    private var pendingUnit = -1
+    private var pendingDeadline = 0L
+    /** A deposit chosen while the deposit limit was closed, sent as soon as it opens without another scan */
+    private var queued: Building? = null
 
     /** A single (building, item) need found during the last scan. Pooled to avoid creating garbage every scan. */
     private class Demand {
         lateinit var build: Building
         lateinit var item: Item
+        /** How much it accepts, not counting what others already bring */
         var accepted = 0
         var urgency = 0F
         var ammo = false
+        var dps = 0F
         var requestable = false
+        /** Scratch space for trip planning */
+        var alloc = 0
     }
     private val demands = Seq<Demand>()
     private var demandCount = 0
+    private val candidates = Seq<Demand>()
+    private var trip = Seq<Demand>()
+    private var bestTrip = Seq<Demand>()
 
     /** Observed item levels of a building over time, used to estimate how fast it consumes each item. */
     private class Tracker(val build: Building, slots: Int) {
@@ -151,12 +222,13 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
     private val aggregateSlot get() = content.items().size
 
     fun draw() {
-        val held = actor.unit()?.item()
-        if (!debug || held == null) return
+        val held = stackItem
+        if (!debug || held == null || actor.unit() == null) return
         for (i in 0 until demandCount) {
             val d = demands[i]
             if (d.item != held || !d.build.isValid) continue
             val color = when {
+                bestTrip.contains(d, true) -> Pal.accent // Planned stop of the current trip
                 d.urgency >= CRITICAL -> Pal.remove // Starving
                 d.urgency > 0F -> Pal.place // Needs items
                 else -> Pal.gray // Sufficiently supplied, skipped
@@ -168,58 +240,120 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
     fun update() {
         if (!enabled) return
         if (state.rules.onlyDepositCore) return
+        val unit = actor.unit()?.takeIf { !it.dead }
+        if (unit == null) {
+            pending = 0
+            queued = null
+            TransferPlanner.releaseAll(this)
+            return
+        }
+        TransferPlanner.prune()
+        syncStack()
+        if (stackAmount <= 0) TransferPlanner.releaseAll(this) else TransferPlanner.renew(this)
         if (!actor.canAct()) return
-        if (actor.unit()?.takeIf { !it.dead } == null) return
-        if (awaitingServer()) return // Don't act on a stale inventory, that only produces rejected packets
+        if (pending >= MAX_PENDING) return // Far enough ahead of the server
+        if (sendQueued()) return
         timer += Time.delta
         if (timer < delay) return
         timer = 0F // Not -= delay, a lag spike shouldn't cause a burst of actions
         counts.fill(0) // reset needed item counters
         ammoCounts.fill(0)
-        scores.fill(0f)
-        ammoScores.fill(0f)
-        dpsCounts.fill(0f)
+        maxAmmoDps = 0F
         demandCount = 0
+        queued = null
         pruneTrackers()
-        if (!justTransferred && drain && drain()) return
+        if (!justTransferred && drain && pending == 0 && drain()) return
         justTransferred = false
         transfer()
     }
 
-    /**
-     * Whether the server will accept a deposit right now. It allows 2 deposits per 2 * [itemDepositCooldown][mindustry.game.Rules.itemDepositCooldown]
-     * and rejects the rest (see [InputHandler.transferInventory][mindustry.input.InputHandler.transferInventory]), so we space them out by the cooldown plus a margin for jitter.
-     */
-    private fun canDeposit() = !net.client() || Time.timeSinceMillis(lastDeposit) >= (state.rules.itemDepositCooldown * 1000).toLong() + DEPOSIT_MARGIN_MS
+    /** Works out [stackItem] and [stackAmount]: the real inventory, adjusted for what the server hasn't answered yet. */
+    private fun syncStack() {
+        val real = me.stack
+        if (pending > 0) {
+            val answered = responses.get(actor.unitId(), 0) - answeredBase
+            when {
+                actor.unitId() != pendingUnit || Time.millis() >= pendingDeadline || answered >= pending -> pending = 0
+                answered > 0 -> { // Drop the answered ones
+                    for (i in 0 until pending - answered) {
+                        pendingItems[i] = pendingItems[i + answered]
+                        pendingAmounts[i] = pendingAmounts[i + answered]
+                    }
+                    pending -= answered
+                    answeredBase += answered
+                    pendingDeadline = Time.millis() + RESPONSE_TIMEOUT_MS
+                }
+            }
+        }
+        if (pending > 0) {
+            stackItem = pendingItems[pending - 1]
+            stackAmount = pendingAmounts[pending - 1]
+        } else {
+            stackAmount = real.amount
+            stackItem = if (real.amount > 0) real.item else null
+        }
+        if (stackAmount <= 0) stackItem = null
+    }
+
+    /** Records an action just sent, and the inventory it should leave us with. */
+    private fun expect(item: Item?, amount: Int) {
+        if (!net.client()) { // Singleplayer or hosting: the action has already been carried out
+            timer = delay
+            return
+        }
+        if (pending == 0) {
+            answeredBase = responses.get(actor.unitId(), 0)
+            pendingUnit = actor.unitId()
+        }
+        pendingDeadline = Time.millis() + RESPONSE_TIMEOUT_MS
+        val a = max(amount, 0)
+        pendingItems[pending] = if (a > 0) item else null
+        pendingAmounts[pending] = a
+        pending++
+        stackItem = pendingItems[pending - 1]
+        stackAmount = a
+        timer = delay // Plan the next action right away, on the expected inventory
+    }
+
+    /** How much [build] will take out of what we hold, from the server's point of view: deposits in flight count, plans don't. */
+    private fun depositAmount(build: Building, item: Item, held: Int): Int {
+        val inflight = TransferPlanner.incoming(build, item, this, build is ItemTurret.ItemTurretBuild, false)
+        return (build.acceptStack(item, held, me) - inflight).coerceIn(0, held)
+    }
 
     private fun deposit(build: Building) {
+        val item = stackItem ?: return
+        val amount = depositAmount(build, item, stackAmount)
         actor.transferInventory(build)
-        lastDeposit = Time.millis()
-        awaitStackChange()
+        actor.deposits.record()
+        markDeposited(build, item)
+        TransferPlanner.deposited(this, build, item, amount)
+        expect(item, stackAmount - amount)
     }
 
-    /** Pause until the server tells us what our inventory is after the action we just sent. */
-    private fun awaitStackChange() {
-        val stack = me.stack
-        waitItem = stack.item
-        waitAmount = stack.amount
-        waitUntil = Time.millis() + RESPONSE_TIMEOUT_MS
-    }
-
-    private fun awaitingServer(): Boolean {
-        if (waitUntil == 0L) return false
-        val stack = me.stack
-        if (stack.item != waitItem || stack.amount != waitAmount || Time.millis() >= waitUntil) {
-            waitUntil = 0L
-            timer = delay // Act on the new inventory right away
+    /** Sends the [queued] deposit once the deposit limit allows. @return whether it was sent */
+    private fun sendQueued(): Boolean {
+        val build = queued ?: return false
+        val item = stackItem
+        if (item == null || !build.isValid || !me.within(build, itemTransferRange)) {
+            queued = null
             return false
         }
+        if (!actor.deposits.ready()) return false
+        queued = null
+        if (depositAmount(build, item, stackAmount) <= 0) return false
+        deposit(build)
         return true
     }
 
+    /** Deposit into [build] now, or as soon as the deposit limit allows. */
+    private fun depositOrQueue(build: Building) {
+        if (actor.deposits.ready()) deposit(build) else queued = build
+    }
+
     /**
-     * Performs at most one action per call, the most useful one: deposit into the neediest building, return an unneeded item, or take the most needed item.
-     * Called again as soon as the server has answered, so a full refill takes as long as the server's deposit limit allows, without rejected packets.
+     * Performs at most one action per call, the most useful one: deposit into the neediest building, return an unneeded
+     * item, or take the item for the most useful trip.
      */
     private fun transfer() {
         core = if (fromCores) me.closestCore() else null
@@ -229,8 +363,8 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
 
         val buildTree = me.team.data().buildingTree ?: return
         val unit = me
-        val heldItem = unit.item()
-        val held = unit.stack.amount
+        val heldItem = stackItem
+        val held = stackAmount
 
         buildTree.intersect(me.x - itemTransferRange, me.y - itemTransferRange, itemTransferRange * 2, itemTransferRange * 2, builds.clear()) // grab all buildings in range
 
@@ -241,65 +375,110 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
         builds.retainAll { it.block.findConsumer<Consume?> { it is ConsumeItems || it is ConsumeItemFilter || it is ConsumeItemDynamic } != null && it !is NuclearReactorBuild && me.within(it, itemTransferRange) }
             .each { processTransferTarget(it, minItems) }
 
-        // 1. Deposit what we're holding into the building that needs it most
-        if (held > 0) {
-            var best: Demand? = null
+        // 1. Deposit what we're holding where it does the most good per deposit
+        if (heldItem != null && held > 0) {
+            var best: Building? = null
+            var bestValue = 0F
             for (i in 0 until demandCount) {
                 val d = demands[i]
-                if (d.item != heldItem || d.urgency <= 0F || (best != null && d.urgency <= best.urgency)) continue
-                if (!canDepositInto(d.build, heldItem)) continue
-                val accepted = d.build.acceptStack(heldItem, held, unit)
-                if (accepted < min(minTransfer, held)) continue // Not worth a deposit
-                best = d
+                if (d.item != heldItem || d.urgency <= 0F || !canDepositInto(d.build, heldItem)) continue
+                // Others' plans count here too: leave their buildings to them
+                val planned = TransferPlanner.incoming(d.build, heldItem, this, d.ammo, true)
+                val amount = min(d.build.acceptStack(heldItem, held, unit) - planned, held)
+                if (amount < min(minTransfer, held)) continue // Not worth a deposit
+                val value = d.urgency * amount * weight(d)
+                if (value > bestValue) { bestValue = value; best = d.build }
             }
-            if (best != null) {
-                if (!canDeposit()) return // Wait for the server's cooldown rather than get rejected
-                markDeposited(best.build, best.item)
-                deposit(best.build)
-                return
-            }
+            if (best != null) return depositOrQueue(best)
         }
 
-        // 2. Pick the item with the highest urgency-weighted demand
-        var bestID = -1
-        for (i in counts.indices) {
-            if (counts[i] >= minTransferTotal && (bestID == -1 || scores[i] > scores[bestID])) bestID = i
-        }
-        var bestAmmoID = -1 // Among ammo types, prefer the one that deals the most damage where it's needed
-        for (i in ammoCounts.indices) {
-            if (ammoCounts[i] >= minTransferTotal && (bestAmmoID == -1 || dpsCounts[i] > dpsCounts[bestAmmoID])) bestAmmoID = i
-        }
-        val doAmmo = bestAmmoID != -1 && (bestID == -1 || ammoScores[bestAmmoID] * AMMO_WEIGHT > scores[bestID])
-
-        val chosen = if (doAmmo) bestAmmoID else bestID
-        item = if (chosen == -1) null else content.item(chosen)
-        val target = item ?: return
+        // 2. Plan the trip that does the most good per deposit
         val source = core ?: return
-        if (!me.within(source, itemTransferRange) || !actor.canAct()) return
+        if (!me.within(source, itemTransferRange)) return
+        val returning = heldItem != null && held > 0
+        var bestValue = 0F
+        var target: Item? = null
+        bestTrip.clear()
+        for (id in counts.indices) {
+            if (counts[id] + ammoCounts[id] < minTransferTotal) continue
+            val i = content.item(id)
+            val same = i == heldItem
+            var available = source.items[i] - TransferPlanner.outgoing(source, i) - (if (source is CoreBlock.CoreBuild) minCoreItems else 0)
+            if (same) available += held
+            val cap = min(if (same) held + unit.maxAccepted(i) else unit.itemCapacity(), available)
+            if (cap < minTransfer) continue
+            var value = planTrip(i, cap)
+            // Carrying something else back first costs a deposit too
+            if (returning && !same) value = value * trip.size / (trip.size + 1)
+            if (value > bestValue) {
+                bestValue = value
+                target = i
+                val t = bestTrip; bestTrip = trip; trip = t
+            }
+        }
+        item = target
+        if (target == null) return
 
         // 3. Holding something nobody nearby needs: put it back first
-        if (held > 0 && heldItem != target) {
-            if (source.acceptStack(heldItem, held, unit) <= 0 || !canDeposit()) return
-            deposit(source)
+        if (returning && heldItem != target) {
+            if (source.acceptStack(heldItem, held, unit) > 0) depositOrQueue(source)
             justTransferred = true
             return
         }
 
-        // 4. Take only what the needy buildings can use, and never dip the core below its reserve
-        val need = if (doAmmo) ammoCounts[chosen] else counts[chosen]
-        var amount = min(need, unit.maxAccepted(target))
-        if (source is CoreBlock.CoreBuild) amount = min(amount, source.items[target] - minCoreItems)
-        else amount = min(amount, source.items[target])
+        // 4. Take exactly what the trip delivers, and tell the others where it goes
+        var total = 0
+        for (d in bestTrip) total += d.alloc
+        val amount = total - (if (heldItem == target) held else 0)
         if (amount < minTransfer) return
         actor.requestItem(source, target, amount)
-        awaitStackChange()
+        TransferPlanner.withdrew(this, source, target, amount)
+        TransferPlanner.releaseAll(this)
+        for (d in bestTrip) TransferPlanner.plan(this, d.build, target, d.alloc)
+        expect(target, (if (heldItem == target) held else 0) + amount)
         justTransferred = true
+    }
+
+    /** Ammo counts for less than factory input, and weaker ammo for less than the strongest that is wanted. */
+    private fun weight(d: Demand) = if (!d.ammo) 1F else AMMO_WEIGHT * if (maxAmmoDps > 0F) 0.5F + 0.5F * d.dps / maxAmmoDps else 1F
+
+    /**
+     * Plans a trip carrying up to [cap] of [item] into [trip]: the neediest buildings first, each getting what it takes, so
+     * all but the last are filled by one deposit each. @return the urgency-weighted items delivered per deposit
+     */
+    private fun planTrip(item: Item, cap: Int): Float {
+        candidates.clear()
+        trip.clear()
+        for (i in 0 until demandCount) {
+            val d = demands[i]
+            if (d.item != item || d.urgency <= 0F || !d.requestable || d.accepted < minTransfer || !canDepositInto(d.build, item)) continue
+            candidates.add(d)
+        }
+        if (candidates.isEmpty) return 0F
+        candidates.sort { d -> -d.urgency * weight(d) }
+        var left = cap
+        var value = 0F
+        for (d in candidates) {
+            if (left < minTransfer || trip.size >= MAX_STOPS) break
+            val alloc = min(d.accepted, left)
+            d.alloc = alloc
+            trip.add(d)
+            value += alloc * d.urgency * weight(d)
+            left -= alloc
+        }
+        return if (trip.isEmpty) 0F else value / trip.size
     }
 
     /** Things we never want to put into [build]. */
     private fun canDepositInto(build: Building, item: Item) =
         !(item == Items.blastCompound && build.block.findConsumer<ConsumeItems> { it is ConsumeItemExplode } != null) && // Don't explode things
         build.block.findConsumer<ConsumeItems> { it.booster && it is ConsumeItems && it.items.any { it.item == item } } == null // Don't provide boosters
+
+    /** A deposit made outside of the normal flow (draining), counted against the deposit limit. */
+    private fun depositRaw(build: Building) {
+        actor.transferInventory(build)
+        actor.deposits.record()
+    }
 
     /** Transfers outputs from blocks into core/containers */
     private fun drain(): Boolean { // FINISHME: Until this class is refactored to have a more generic input output system I'm just gonna copy a lot of code into this function
@@ -378,7 +557,7 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
                         timer = delay // Immediately pick up items on the next frame
                     }
                     val destination = core
-                    if (destination != null && destination.getMaximumAccepted(drainItem) > 0) actor.transferInventory(destination) // Drain to the block
+                    if (destination != null && destination.getMaximumAccepted(drainItem) > 0) depositRaw(destination) // Drain to the block
                 }
             } else { // Drain into (possibly) multiple buildings
                 var held = counts[maxID] // FINISHME: This number will probably be wrong, we should somehow fix this to save ratelimit
@@ -445,11 +624,11 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
         val accepted = build.acceptStack(me.item(), me.stack.amount, me)
 
         if (accepted <= 0) return held // FINISHME: Shouldn't we be enforcing minTransfer here too?
-        actor.transferInventory(build)
+        depositRaw(build)
         return held - accepted
     }
 
-    /** Records the needs of [build] as [Demand]s and adds the ones worth fulfilling to [counts], [ammoCounts], [scores], [ammoScores] and [dpsCounts]. */
+    /** Records the needs of [build] as [Demand]s and adds the ones worth fulfilling to [counts] and [ammoCounts]. */
     private fun processTransferTarget(build: Building, minItems: Int) {
         fun hasMinItems(item: Item, min: Int = minItems) = minItems == 0 || core!!.items.has(item, min)
         val active = build.shouldConsume()
@@ -504,20 +683,21 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
         demandCount++
         d.build = build
         d.item = item
-        d.accepted = accepted
+        // What others are already bringing (and deposits in flight) won't be needed from us. Turret ammo is shared by every ammo type
+        d.accepted = max(accepted - TransferPlanner.incoming(build, item, this, ammo, true), 0)
         d.urgency = urgency
         d.ammo = ammo
+        d.dps = dps
         d.requestable = requestable
-        if (urgency <= 0F || !requestable) return // Sufficiently supplied, or the source can't spare this item
+        d.alloc = 0
+        if (urgency <= 0F || !requestable || d.accepted < minTransfer) return // Sufficiently supplied, already served, or the source can't spare this item
 
         val id = item.id.toInt()
         if (ammo) {
-            ammoCounts[id] += accepted
-            ammoScores[id] += accepted * urgency
-            dpsCounts[id] += accepted * urgency * dps
+            ammoCounts[id] += d.accepted
+            maxAmmoDps = max(maxAmmoDps, dps)
         } else {
-            counts[id] += accepted
-            scores[id] += accepted * urgency
+            counts[id] += d.accepted
         }
     }
 
