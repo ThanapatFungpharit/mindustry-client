@@ -101,9 +101,9 @@ object Client {
                 spawner.eachGroundSpawn { x, y -> tiles.add(world.tile(x, y) ?: return@eachGroundSpawn) }
                 spawner.eachFlyerSpawn(tilesFlying::add) // FINISHME: Add a path for each unit type? Also add this to the non line based path drawing
             }
+            val field = pathfinder.getField(state.rules.waveTeam, Pathfinder.costGround, Pathfinder.fieldCore)
             for (t in tiles) {
                 var target = t
-                val field = pathfinder.getField(state.rules.waveTeam, Pathfinder.costGround, Pathfinder.fieldCore)
                 Lines.beginLine()
                 Lines.linePoint(target)
                 while(target != pathfinder.getTargetTile(target, field).also { target = it }) {
@@ -123,16 +123,18 @@ object Client {
                 spawner.eachGroundSpawn { x, y -> tilesNaval.add(world.tile(x, y) ?: run { Log.debug("Invalid naval tile at $x $y"); return@eachGroundSpawn }) }
             }
 //            if (timer.get(1, spawnTime)) tiles.addAll(spawner.spawns)
+            val groundField = pathfinder.getField(state.rules.waveTeam, Pathfinder.costGround, Pathfinder.fieldCore)
+            val navalField = pathfinder.getField(state.rules.waveTeam, Pathfinder.costNaval, Pathfinder.fieldCore)
             for (i in tiles.size - 1 downTo 0) {
                 val t = tiles.get(i)
-                val target = pathfinder.getTargetTile(t, pathfinder.getField(state.rules.waveTeam, Pathfinder.costGround, Pathfinder.fieldCore))
+                val target = pathfinder.getTargetTile(t, groundField)
                 if (target != t) tiles.set(i, target) else tiles.remove(i)
                 Fx.healBlock.at(t.worldx(), t.worldy(), 1f, Team.crux.color)
             }
 
             for (i in tilesNaval.size - 1 downTo 0) {
                 val t = tilesNaval.get(i)
-                val target = pathfinder.getTargetTile(t, pathfinder.getField(state.rules.waveTeam, Pathfinder.costNaval, Pathfinder.fieldCore))
+                val target = pathfinder.getTargetTile(t, navalField)
                 if (target != t) tilesNaval.set(i, target) else tilesNaval.remove(i)
                 Fx.healBlock.at(t.worldx(), t.worldy(), 1f, Team.blue.color)
             }
@@ -200,14 +202,24 @@ object Client {
         }
         //Enemy spawners
         if (state.hasSpawns() && !CustomMode.defense()) {
-            val tiles = Seq<Tile>()
+            val intRad = Mathf.floor(state.rules.dropZoneRadius / tilesize)
+            val rad2 = intRad * intRad
+            val worldRad = tilesize * intRad.toFloat()
+            val cull = worldRad + tilesize * 8f // Leave room for large buildings poking out of the drop zone
+            val team = player.team()
+            val color = Tmp.c1.set(Color.red).a(Mathf.absin(4f, 1f))
             spawner.spawns.forEach { s ->
-                val intRad = Mathf.floor(state.rules.dropZoneRadius / tilesize)
-                indexer.eachBlock(player.team(), s.worldx(), s.worldy(), tilesize * intRad.toFloat(), { true }) {
-                    it.tile.getLinkedTiles(tiles)
-                    if (tiles.contains { t -> Mathf.pow(t.x - s.x, 2) + Mathf.pow(t.y - s.y, 2) < intRad * intRad }) {
-                        Drawf.selected(it, Tmp.c1.set(Color.red).a(Mathf.absin(4f, 1f)))
-                    }
+                val sx = s.x.toInt()
+                val sy = s.y.toInt()
+                if (!bounds.overlaps(s.worldx() - cull, s.worldy() - cull, cull * 2, cull * 2)) return@forEach
+                indexer.eachBlock(team, s.worldx(), s.worldy(), worldRad, { true }) {
+                    // Distance from the spawn to the nearest tile of the building's footprint, no per-tile iteration needed
+                    val size = it.block.size
+                    val x0 = it.tile.x + it.block.sizeOffset
+                    val y0 = it.tile.y + it.block.sizeOffset
+                    val dx = sx.coerceIn(x0, x0 + size - 1) - sx
+                    val dy = sy.coerceIn(y0, y0 + size - 1) - sy
+                    if (dx * dx + dy * dy < rad2) Drawf.selected(it, color)
                 }
             }
         }
