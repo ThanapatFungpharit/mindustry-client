@@ -8,6 +8,7 @@ import arc.struct.*;
 import arc.util.Nullable;
 import arc.util.*;
 import kotlin.*;
+import mindustry.client.multiclient.*;
 import mindustry.entities.units.*;
 import mindustry.gen.*;
 import mindustry.net.*;
@@ -39,10 +40,15 @@ public class ClientVars {
     public static float ratelimitSeconds = Core.settings.getFloat("ratelimitseconds", Administration.Config.interactRateWindow.num() + 1); // The number of seconds between ratelimit resets
     public static int ratelimitRemaining = ratelimitMax; // Number of configs that can be made safely before ratelimit reset
 
+    /** @return whether this specific unit is hidden by one of the hiding hotkeys. */
+    public static boolean isHidden(mindustry.gen.Unit unit){
+        return hidingUnits || hidingAirUnits && unit.isFlying() || hidingBots && MultiClient.isBot(unit);
+    }
+
     // Hotkeys
     public static boolean
         showingTurrets, showingAllyTurrets, showingInvTurrets,
-        hidingUnits, hidingAirUnits,
+        hidingUnits, hidingAirUnits, hidingBots,
         hidingBlocks, hidingPlans,
         dispatchingBuildPlans;
     public static boolean showingOverdrives = true, showingMassDrivers = true; // On by default, toggled with their hotkeys

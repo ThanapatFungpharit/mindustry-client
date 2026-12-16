@@ -131,6 +131,9 @@ public class DesktopInput extends InputHandler{
                             str.append("\n").append(bundle.format("client.toggleunits", Binding.describe(Binding.invisibleUnits)));
                             str.append("\n").append(bundle.format("client.toggleairunits", Binding.describe(Binding.invisibleAirUnits)));
                         }
+                        if(hidingBots){
+                            str.append("\n").append(bundle.format("client.togglebots", Binding.describe(Binding.invisibleBots)));
+                        }
                         if(showingTurrets){
                             str.append("\n").append(bundle.format("client.toggleenemyturrets", Binding.describe(Binding.showTurretRanges)));
                         }
@@ -388,6 +391,7 @@ public class DesktopInput extends InputHandler{
             if(!(commandMode && (Core.input.keyDown(Binding.selectUnitTypeModifier) || Core.input.alt()) && selectedUnits.any())){
 
                 if(input.keyTap(Binding.invisibleAirUnits)) hidingAirUnits ^= true;
+                else if(input.keyTap(Binding.invisibleBots)) hidingBots ^= true;
                 else if(input.keyTap(Binding.invisibleUnits)) hidingUnits ^= true;
 
                 if(input.keyTap(Binding.runJS)){
@@ -754,7 +758,6 @@ public class DesktopInput extends InputHandler{
             if((input.keyDown(Binding.control) || input.shift()) && input.keyTap(Binding.select)){
                 Unit on = selectedUnit(true);
                 var build = selectedControlBuild();
-                boolean hidingAirUnits = ClientVars.hidingAirUnits;
                 if(on != null){
                     // FINISHME: This belongs in its own method, its also very messy
                     if (input.keyDown(Binding.control) && on.isAI() && state.rules.possessionAllowed) { // Ctrl + click: control unit
@@ -800,7 +803,7 @@ public class DesktopInput extends InputHandler{
                     Spectate.INSTANCE.spectate(ai.controller);
                     shouldShoot = false;
                 } else if((on = Units.closestOverlap(mouseWorld.x, mouseWorld.y, tilesize * 8f,
-                    u -> (!u.isFlying() || !hidingAirUnits) && mouseWorld.within(u, u.hitSize))) != null &&
+                    u -> !isHidden(u) && mouseWorld.within(u, u.hitSize))) != null &&
                     on.controller() instanceof LogicAI ai && ai.controller != null){
                     // This condition is meant to catch logic-controlled units of any team
                     Spectate.INSTANCE.spectate(ai.controller);

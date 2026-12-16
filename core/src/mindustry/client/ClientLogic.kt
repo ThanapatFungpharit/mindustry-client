@@ -77,6 +77,7 @@ class ClientLogic {
                     }
                 }
                 hidingAirUnits = false
+                hidingBots = false
                 showingTurrets = false
                 showingAllyTurrets = false
                 showingInvTurrets = false

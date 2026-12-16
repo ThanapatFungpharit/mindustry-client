@@ -976,8 +976,11 @@ abstract class UnitComp implements Healthc, Physicsc, Hitboxc, Statusc, Teamc, I
 
     @Override
     public void draw(){
+        //don't touch currentAlpha for these, as it is also used by things drawn after units (e.g. bullets)
+        if(ClientVars.hidingBots && mindustry.client.multiclient.MultiClient.isBot(self())) return;
+
         UnitType.currentAlpha =
-            ClientVars.hidingUnits || ClientVars.hidingAirUnits && isFlying() ? 0 :
+            ClientVars.isHidden(self()) ? 0 :
             (controller() instanceof Player p && p.assisting && !p.isLocal() && !type.isModded()) ? UnitType.formationAlpha : // Don't draw modded units with partial transparency as it won't apply to custom UnitType.draw() code
             type.typeAlpha;
         if (UnitType.currentAlpha == 0) return; // Don't bother drawing what we can't see.

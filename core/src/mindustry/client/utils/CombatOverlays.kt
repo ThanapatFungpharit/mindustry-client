@@ -123,6 +123,7 @@ object CombatOverlays {
         for (p in Groups.player) {
             if (p.dead() || p.isLocal) continue // the local player's cursor is drawn in screen space, see drawLocalCursor
             val unit = p.unit() ?: continue
+            if (mindustry.client.ClientVars.isHidden(unit)) continue
             if (Mathf.dst(unit.x, unit.y, unit.aimX, unit.aimY) > MAX_AIM_DST) continue
             seen.add(p.id)
             // Remote aim arrives at the network rate, so smooth it to avoid jitter

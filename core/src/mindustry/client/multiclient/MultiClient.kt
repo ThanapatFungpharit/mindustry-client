@@ -37,6 +37,13 @@ object MultiClient {
 
     val maxBots get() = Core.settings.getInt("multiclient-max", 6)
 
+    /** Whether [unit] is controlled by one of our helper bots. */
+    @JvmStatic
+    fun isBot(unit: mindustry.gen.Unit): Boolean {
+        val id = unit.player?.id ?: return false
+        return bots.contains { it.playerId == id }
+    }
+
     fun init() {
         // Settings saved by older versions may name a mode that no longer exists (follow, build...): those fall back to AUTO
         mode = Mode.entries.find { it.name.equals(Core.settings.getString("multiclient-mode", "auto"), true) } ?: Mode.AUTO

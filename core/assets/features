@@ -22,6 +22,7 @@
  * {hide_blocks} - toggle showing blocks
  * {invisible_units} - toggle hiding units
  * shift {invisible_units} - toggle hiding air units
+ * alt {invisible_units} - toggle hiding helper bots
  * {show_reactor_and_dome_ranges} - toggle showing reactor/dome ranges
  * {toggle_placement_modifiers} click - hold to disable modified junction replacement
  * {chat_autocomplete} - chat autocomplete (:block/unit/liquid/item, @playername)

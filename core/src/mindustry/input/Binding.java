@@ -157,6 +157,7 @@ public class Binding{
     hidePlans = KeyBind.add("hide_plans", KeyCode.i, KeyCode.shiftLeft),
     invisibleUnits = KeyBind.add("invisible_units", KeyCode.o),
     invisibleAirUnits = KeyBind.add("invisible_air_units", KeyCode.o, KeyCode.shiftLeft),
+    invisibleBots = KeyBind.add("invisible_bots", KeyCode.o, KeyCode.altLeft),
     showReactorAndDomeRanges = KeyBind.add("show_reactor_and_dome_ranges", KeyCode.f9),
     togglePlacementModifiers = KeyBind.add("toggle_placement_modifiers", KeyCode.shiftLeft),
     chatAutocomplete = KeyBind.add("chat_autocomplete", KeyCode.tab),

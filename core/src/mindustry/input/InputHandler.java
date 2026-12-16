@@ -2502,14 +2502,12 @@ public abstract class InputHandler implements InputProcessor, GestureListener{
 
     public @Nullable Unit selectedUnit(boolean allowPlayers, boolean allowEnemy, boolean allowBlockUnits){
         if(!hidingUnits){
-            boolean hidingAirUnits = ClientVars.hidingAirUnits;
             Unit unit = Units.closest(
                 allowEnemy ? null : player.team(),
                 Core.input.mouseWorld().x, Core.input.mouseWorld().y,
                 input.shift() ? 100f : 40f,
                 //I don't think this optimization is worth it...
-                allowPlayers ? hidingAirUnits ? u -> !u.isLocal() && !u.isFlying() : u -> !u.isLocal()
-                        : hidingAirUnits ? u -> u.isAI() && !u.isFlying() : Unitc::isAI
+                u -> (allowPlayers ? !u.isLocal() : u.isAI()) && !isHidden(u)
             );
             if(unit != null){
                 unit.hitbox(Tmp.r1);

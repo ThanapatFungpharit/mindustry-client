@@ -929,7 +929,7 @@ public class PlacementFragment{
 
         if (!ClientVars.hidingUnits) {
             //check for a unit
-            Unit unit = Units.closestOverlap(Core.input.mouseWorldX(), Core.input.mouseWorldY(), Core.input.shift() ? tilesize * 6 : 5f, u -> !u.isLocal() && u.displayable() && !(ClientVars.hidingAirUnits && u.isFlying()));
+            Unit unit = Units.closestOverlap(Core.input.mouseWorldX(), Core.input.mouseWorldY(), Core.input.shift() ? tilesize * 6 : 5f, u -> !u.isLocal() && u.displayable() && !ClientVars.isHidden(u));
             //if cursor has a unit, display it
             if (unit != null) return unit;
         }
