@@ -33,8 +33,9 @@ import static mindustry.Vars.*;
 
 public class JoinDialog extends BaseDialog{
     public Seq<Host> communityHosts = new Seq<>();
-    static Seq<Element> tmpElements = new Seq<>();
     static final int favoriteCountOffset = 9_999_999;
+    /** Cards are never made narrower than this just to fit another column. */
+    static final float minCardWidth = 440f, maxCardWidth = 550f;
 
     Seq<ServerGroup> tmpServers = new Seq<>();
     public Seq<Server> servers = new Seq<>();
@@ -45,7 +46,16 @@ public class JoinDialog extends BaseDialog{
     Table global = new Table();
     Table hosts = new Table();
     int totalHosts;
-    int refreshes;
+    /** Incremented on every refresh so that results of older pings can be ignored. */
+    int localRefreshes, communityRefreshes;
+    /** Ping results are kept so that searching, sorting and resizing don't need to ping everything again. */
+    Seq<Host> localHosts = new Seq<>();
+    boolean localDone;
+    Seq<ServerGroup> communityGroups = new Seq<>();
+    ObjectSet<ServerGroup> pingedGroups = new ObjectSet<>();
+    Seq<CommunityResult> communityResults = new Seq<>();
+    ObjectMap<ServerGroup, Table[]> groupTables = new ObjectMap<>();
+    @Nullable Element noResults;
     boolean showHidden;
     TextButtonStyle style;
     Task fontIgnoreDirtyTask;
@@ -53,6 +63,7 @@ public class JoinDialog extends BaseDialog{
     String lastIp;
     @Nullable public Host lastHost;
     int lastPort, lastColumns = -1;
+    float lastWidth = -1f;
     Task ping;
     private static boolean beList = Version.type.equals("bleeding-edge") || Vars.forceBeServers, fetchingCommunityServersErrored;
     public static Runnable onCommunityFetch; // This is jank, I know.
@@ -76,26 +87,7 @@ public class JoinDialog extends BaseDialog{
 
         loadServers();
 
-        //mobile players don't get information >:(
-        boolean infoButton = !steam && !mobile;
-
-        if(infoButton) buttons.add().width(60f);
-        buttons.add().growX().width(-1);
-        buttons.button("", () -> {
-            beList ^= true;
-            defaultServers.clear();
-            fetchServers(beList ? serverJsonBeURLs : serverJsonURLs, 0, true);
-        }).update(b -> b.setText("Use " + (beList ? "v8" : "BE") + " server list")).wrapLabel(false).height(64);
-
-        addCloseButton(mobile ? 190f : 210f);
-
-        buttons.button("@server.add", Icon.add, () -> {
-            renaming = null;
-            add.show();
-        });
-
-        buttons.add().growX().width(-1);
-        if(infoButton) buttons.button("?", () -> ui.showInfo("@join.info")).size(60f, 64f);
+        addCloseListener();
 
         add = new BaseDialog("@joingame.title");
         add.cont.add("@joingame.ip").padRight(5f).left();
@@ -112,12 +104,13 @@ public class JoinDialog extends BaseDialog{
                 Server server = new Server();
                 server.setIP(Core.settings.getString("ip"));
                 servers.add(server);
+                renaming = server;
             }else{
                 renaming.setIP(Core.settings.getString("ip"));
             }
             saveServers();
             setupRemote();
-            refreshRemote();
+            refreshServer(renaming);
             add.hide();
         }).disabled(b -> Core.settings.getString("ip").isEmpty() || net.active());
 
@@ -140,26 +133,59 @@ public class JoinDialog extends BaseDialog{
         });
 
         onResize(() -> {
-            //only refresh on resize when the minimum dimension is smaller than the maximum preferred width
-            //this means that refreshes on resize will only happen for small phones that need the list to fit in portrait mode
-            //also resize if number of cols changes
-            if(Math.min(Core.graphics.getWidth(), Core.graphics.getHeight()) / Scl.scl() * 0.9f < 500f || lastColumns != columns()){
+            //hosts are cached, so this only has to rebuild the UI
+            if(lastColumns != columns() || !Mathf.equal(lastWidth, availableWidth())){
                 setup();
-                refreshAll();
+                rebuildLocal();
+                rebuildCommunity();
             }
-
-            lastColumns = columns();
         });
     }
 
     void refreshAll(){
-        refreshes ++;
-
         refreshLocal();
         refreshRemote();
         if(Core.settings.getBool("communityservers", true)){
             refreshCommunity();
         }
+    }
+
+    void setupButtons(){
+        buttons.clearChildren();
+
+        //mobile players don't get information >:(
+        boolean infoButton = !steam && !mobile;
+        boolean narrow = narrow();
+
+        Runnable listButton = () -> buttons.button("", () -> {
+            beList ^= true;
+            defaultServers.clear();
+            fetchedServers = false; //otherwise the newly fetched list is ignored
+            fetchServers(beList ? serverJsonBeURLs : serverJsonURLs, 0, true);
+        }).update(b -> b.setText("Use " + (beList ? "v8" : "BE") + " server list")).wrapLabel(false).size(230f, 64f);
+
+        if(narrow){
+            //not enough space for a single row
+            float width = Math.min((availableWidth() - (infoButton ? 70f : 0f)) / 2f - 10f, 210f);
+            listButton.run();
+            buttons.getCells().peek().colspan(infoButton ? 3 : 2);
+            buttons.row();
+            buttons.button("@back", Icon.left, this::hide).size(width, 64f);
+            buttons.button("@server.add", Icon.add, this::showAdd).size(width, 64f);
+        }else{
+            if(infoButton) buttons.add().width(60f);
+            buttons.add().growX().width(-1);
+            listButton.run();
+            buttons.button("@back", Icon.left, this::hide).size(210f, 64f);
+            buttons.button("@server.add", Icon.add, this::showAdd).size(210f, 64f);
+            buttons.add().growX().width(-1);
+        }
+        if(infoButton) buttons.button("?", () -> ui.showInfo("@join.info")).size(60f, 64f);
+    }
+
+    void showAdd(){
+        renaming = null;
+        add.show();
     }
 
     void setupRemote(){
@@ -216,13 +242,13 @@ public class JoinDialog extends BaseDialog{
                     servers.remove(server, true);
                     saveServers();
                     setupRemote();
-                    refreshRemote();
                 });
             }).margin(3f).pad(2).padTop(6).top().right();
 
             button.row();
 
             server.content = button.table(t -> {}).grow().get();
+            buildContent(server);
         }
     }
 
@@ -237,13 +263,6 @@ public class JoinDialog extends BaseDialog{
 
         saveServers();
         setupRemote();
-        for(Server other : servers){
-            if(other.lastHost != null){
-                setupServer(other, other.lastHost);
-            }else{
-                refreshServer(other);
-            }
-        }
     }
 
     void refreshRemote(){
@@ -253,24 +272,44 @@ public class JoinDialog extends BaseDialog{
     }
 
     void refreshServer(Server server){
-        server.content.clear();
+        int id = ++server.pingId;
+        server.pinging = true;
+        buildContent(server);
 
-        server.content.background(Tex.whitePane).setColor(Pal.gray);
-
-        server.content.label(() -> Core.bundle.get("server.refreshing") + Strings.animated(Time.time, 4, 11, ".")).grow().center().labelAlign(Align.center).padBottom(4);
-
-        net.pingHost(server.ip, server.port, host -> setupServer(server, host), e -> {
-            server.content.clear();
-
-            server.content.background(Tex.whitePane).setColor(Pal.gray);
-            server.content.add("@host.invalid").grow().center().labelAlign(Align.center);
+        net.pingHost(server.ip, server.port, host -> {
+            if(server.pingId != id) return;
+            setupServer(server, host);
+        }, e -> {
+            if(server.pingId != id) return;
+            server.pinging = false;
+            server.lastHost = null;
+            buildContent(server);
         });
     }
 
     void setupServer(Server server, Host host){
+        server.pinging = false;
         server.lastHost = host;
-        server.content.clear();
-        buildServer(host, server.content, false, true);
+        buildContent(server);
+    }
+
+    /** Displays the current state of a saved server. The last known info stays visible while it is being pinged again. */
+    void buildContent(Server server){
+        Table content = server.content;
+        if(content == null) return;
+        content.clear();
+
+        if(server.lastHost != null){
+            buildServer(server.lastHost, content, false, true);
+            return;
+        }
+
+        content.background(Tex.whitePane).setColor(Pal.gray);
+        if(server.pinging){
+            content.label(() -> Core.bundle.get("server.refreshing") + Strings.animated(Time.time, 4, 11, ".")).grow().center().labelAlign(Align.center).padBottom(4);
+        }else{
+            content.add("@host.invalid").grow().center().labelAlign(Align.center);
+        }
     }
 
     void buildServer(Host host, Table content, boolean local, boolean addName){
@@ -334,10 +373,14 @@ public class JoinDialog extends BaseDialog{
         remote.clear();
         global.clear();
         float w = targetWidth();
+        lastColumns = columns();
+        lastWidth = availableWidth();
+
+        setupButtons();
 
         hosts.clear();
         //since the buttons are an overlay, make room for that
-        hosts.marginBottom(70f);
+        hosts.marginBottom(narrow() ? 140f : 70f);
 
         section(steam ? "@servers.local.steam" : "@servers.local", local, false);
         section("@servers.remote", remote, false);
@@ -383,13 +426,14 @@ public class JoinDialog extends BaseDialog{
                 name.button(Icon.chartBar, Styles.emptyi, () -> {
                     sortPing = !sortPing;
                     Core.settings.put("sort-servers-ping", sortPing);
-                    refreshCommunity();
+                    rebuildCommunity();
                 }).update(i -> i.getStyle().imageUp = (sortPing ? Icon.chartBar : Icon.players))
                     .size(40f).right().padRight(3).tooltip(true, t -> t.background(Styles.black8).margin(4f).label(() -> sortPing ? "@servers.sortping" : "@servers.sortplayers"));
 
                 name.button(Icon.eyeSmall, Styles.emptyi, () -> {
                     showHidden = !showHidden;
-                    refreshCommunity();
+                    pingCommunity(); //hidden groups may not have been pinged yet
+                    rebuildCommunity();
                 }).update(i -> i.getStyle().imageUp = (showHidden ? Icon.eyeSmall : Icon.eyeOffSmall))
                     .size(40f).right().padRight(3).tooltip("@servers.showhidden");
             }
@@ -405,10 +449,13 @@ public class JoinDialog extends BaseDialog{
         if(eye){
             hosts.table(t -> {
                 t.add("@search").padRight(10);
-                t.field(serverSearch, text ->
-                serverSearch = text.trim().replaceAll(" +", " ").toLowerCase()
-                ).grow().pad(8).get().keyDown(KeyCode.enter, this::refreshCommunity);
-                t.button(Icon.zoom, Styles.emptyi, this::refreshCommunity).size(54f);
+                t.field(serverSearch, text -> {
+                    String search = text.trim().replaceAll(" +", " ").toLowerCase();
+                    if(search.equals(serverSearch)) return;
+                    serverSearch = search;
+                    rebuildCommunity();
+                }).grow().pad(8);
+                t.button(Icon.refresh, Styles.emptyi, this::refreshCommunity).size(54f);
             }).width((targetWidth() + 5f) * columns()).height(70f).pad(4).row();
         }
         hosts.add(coll).width((targetWidth() + 5f) * columns());
@@ -416,61 +463,75 @@ public class JoinDialog extends BaseDialog{
     }
 
     void refreshLocal(){
+        int cur = ++localRefreshes;
+        localHosts.clear();
+        localDone = false;
+        rebuildLocal();
+
+        net.discoverServers(host -> {
+            if(localRefreshes != cur) return;
+            localHosts.add(host);
+            addLocalHost(host);
+        }, () -> {
+            if(localRefreshes != cur) return;
+            localDone = true;
+            finishLocalHosts();
+        });
+    }
+
+    void rebuildLocal(){
         totalHosts = 0;
 
         local.clear();
         local.background(null);
-        local.table(Tex.button, t -> t.label(() -> "[accent]" + Core.bundle.get("hosts.discovering.any") + Strings.animated(Time.time, 4, 10f, ".")).pad(10f)).growX();
-        net.discoverServers(this::addLocalHost, this::finishLocalHosts);
+        if(!localDone){
+            local.table(Tex.button, t -> t.label(() -> "[accent]" + Core.bundle.get("hosts.discovering.any") + Strings.animated(Time.time, 4, 10f, ".")).pad(10f)).growX();
+        }
+        localHosts.each(this::addLocalHost);
+        if(localDone) finishLocalHosts();
     }
 
+    /** Pings all community servers again. To only update what is displayed, use {@link #rebuildCommunity()}. */
     public void refreshCommunity(){
+        communityRefreshes++;
         communityHosts.clear();
-        int cur = refreshes;
-
-        global.clear();
-        global.background(null);
+        communityResults.clear();
+        pingedGroups.clear();
+        communityGroups.clear();
 
         if(!fetchedServers){
             fetchServers();
         }
 
-        if(fetchingCommunityServersErrored){ // FINISHME: Bundle
-            global.add("Error: Unable to fetch community servers list.").color(Color.red).center();
-            global.row();
-        }
-
         //if the servers have been fetched, use the fetched list
         //otherwise use the cached list + the extra servers that may have been included by mods
         var servers = fetchedServers ? defaultServers : tmpServers.clear().addAll(cachedServers).addAll(defaultServers);
-
         for(int i = 0; i < servers.size; i ++){
-            ServerGroup group = servers.get((i + servers.size/2) % servers.size);
-            boolean hidden = group.hidden();
-            if(hidden && !showHidden){
-                continue;
-            }
+            communityGroups.add(servers.get((i + servers.size/2) % servers.size));
+        }
 
-            Table[] groupTable = {null, null};
+        pingCommunity();
+        rebuildCommunity();
+    }
 
-            boolean favorite = group.favorite();
-            if(group.prioritized){
-                addHeader(groupTable, group, hidden, favorite, false);
-            }else if(favorite){
-                addHeader(groupTable, group, hidden, true, true);//weird behaviour if false?
-            }
-            //table containing all groups
+    /** Pings the displayed groups that haven't been pinged since the last refresh. */
+    void pingCommunity(){
+        int cur = communityRefreshes;
+
+        for(ServerGroup group : communityGroups){
+            if((group.hidden() && !showHidden) || !pingedGroups.add(group)) continue;
+
             for(String address : group.addresses){
                 String resaddress = address.contains(":") ? address.split(":")[0] : address;
                 int resport = address.contains(":") ? Strings.parseInt(address.split(":")[1]) : port;
 
-                Cons<Host>[] cons = new Cons[]{null};
-                net.pingHost(resaddress, resport, cons[0] = res -> {
-                    if(refreshes != cur) return;
+                net.pingHost(resaddress, resport, res -> {
+                    if(communityRefreshes != cur) return;
                     res.port = resport;
                     res.group = group.name;
 
                     communityHosts.add(res);
+                    communityResults.add(new CommunityResult(group, res));
 
                     //don't recache the texture for a while
                     if(fontIgnoreDirtyTask == null){
@@ -481,46 +542,97 @@ public class JoinDialog extends BaseDialog{
                         });
                     }
 
-                    if(!serverSearch.isEmpty() && !(group.name.toLowerCase().contains(serverSearch)
-                        || Strings.stripColors(res.name.toLowerCase()).contains(serverSearch)
-                        || Strings.stripColors(res.description.toLowerCase()).contains(serverSearch)
-                        || Strings.stripColors(res.mapname.toLowerCase()).contains(serverSearch)
-                        || (res.modeName != null && Strings.stripColors(res.modeName.toLowerCase()).contains(serverSearch)))) return;
-
-                    if(groupTable[0] == null){
-                        addHeader(groupTable, group, hidden, favorite, true);
-                    }else if(!groupTable[0].visible){
-                        addHeader(groupTable, group, hidden, favorite, true); //why are these calls the exact same -BalaM314, merging v8, Apr 13 2025
-                    }
-
-                    boolean needsSort = false;
-
-                    //hub servers are ignored
-                    if(!sortPing && !Strings.stripColors(res.name).toLowerCase(Locale.ROOT).contains("hub") && groupTable[0].userObject instanceof Integer count){
-                        //hack: apply large numerical offset to favorite servers
-                        int actualCount = (count >= favoriteCountOffset ? res.players + favoriteCountOffset : res.players);
-                        needsSort = actualCount > count;
-                        groupTable[0].userObject = Math.max(count, actualCount);
-                    }
-
-                    addCommunityHost(res, groupTable[1]);
-
-                    if(needsSort && !sortPing){
-                        //when the count changes, sort by player count, descending
-                        var oldChildren = tmpElements;
-                        tmpElements.set(global.getChildren());
-                        oldChildren.sort(c -> c instanceof Table t && t.userObject instanceof Integer playerCount ? -playerCount : 0);
-                        global.clearChildren();
-                        for(var child : oldChildren){
-                            global.add(child);
-                            global.row();
-                        }
-                    }
-
-                    groupTable[0].margin(5f);
-                    groupTable[0].pack();
+                    if(showResult(group, res)) sortCommunity();
                 }, e -> {});
             }
+        }
+    }
+
+    /** Displays the known community servers using the current search, sorting and size, without pinging anything. */
+    void rebuildCommunity(){
+        global.clear();
+        global.background(null);
+        groupTables.clear();
+        noResults = null;
+
+        if(fetchingCommunityServersErrored){ // FINISHME: Bundle
+            global.add("Error: Unable to fetch community servers list.").color(Color.red).center();
+            global.row();
+        }
+
+        for(ServerGroup group : communityGroups){
+            boolean hidden = group.hidden();
+            if(hidden && !showHidden) continue;
+
+            Table[] groupTable = {null, null};
+            groupTables.put(group, groupTable);
+
+            boolean favorite = group.favorite();
+            if(group.prioritized || favorite){
+                //reserve a place at the top; the header of non-favorites only appears once a server is found
+                addHeader(groupTable, group, hidden, favorite, favorite && !group.prioritized);
+            }
+        }
+
+        boolean any = false;
+        for(var result : communityResults){
+            any |= showResult(result.group, result.host);
+        }
+        if(any){
+            sortCommunity();
+        }else if(communityResults.any() && !serverSearch.isEmpty()){
+            noResults = global.add("@none.found").pad(10f).get();
+            global.row();
+        }
+    }
+
+    boolean matchesSearch(ServerGroup group, Host res){
+        return serverSearch.isEmpty() || group.name.toLowerCase().contains(serverSearch)
+            || Strings.stripColors(res.name.toLowerCase()).contains(serverSearch)
+            || Strings.stripColors(res.description.toLowerCase()).contains(serverSearch)
+            || Strings.stripColors(res.mapname.toLowerCase()).contains(serverSearch)
+            || (res.modeName != null && Strings.stripColors(res.modeName.toLowerCase()).contains(serverSearch));
+    }
+
+    /** @return whether the host was added to the list */
+    boolean showResult(ServerGroup group, Host res){
+        Table[] groupTable = groupTables.get(group);
+        boolean hidden = group.hidden();
+        if(groupTable == null || (hidden && !showHidden) || !matchesSearch(group, res)) return false;
+
+        if(noResults != null){
+            noResults.remove();
+            noResults = null;
+        }
+
+        if(groupTable[1] == null){
+            addHeader(groupTable, group, hidden, group.favorite(), true);
+        }
+
+        //hub servers are ignored
+        if(!Strings.stripColors(res.name).toLowerCase(Locale.ROOT).contains("hub") && groupTable[0].userObject instanceof Integer count){
+            //hack: apply large numerical offset to favorite servers
+            groupTable[0].userObject = Math.max(count, count >= favoriteCountOffset ? res.players + favoriteCountOffset : res.players);
+        }
+
+        addCommunityHost(res, groupTable[1]);
+
+        groupTable[0].margin(5f);
+        groupTable[0].pack();
+        return true;
+    }
+
+    /** Sorts groups by player count, descending. Does nothing when sorting by ping, as servers are already added in that order. */
+    void sortCommunity(){
+        if(sortPing) return;
+
+        Seq<Element> children = new Seq<>(global.getChildren());
+        Seq<Element> sorted = children.copy().sort(c -> c instanceof Table t && t.userObject instanceof Integer playerCount ? -playerCount : 0);
+        if(sorted.equals(children)) return;
+
+        global.clearChildren();
+        for(var child : sorted){
+            global.add(child).fillX().left().row();
         }
     }
 
@@ -566,7 +678,16 @@ public class JoinDialog extends BaseDialog{
     }
 
     int columns(){
-        return Mathf.clamp((int)((Core.graphics.getWidth() / Scl.scl() * 0.9f) / targetWidth()), 1, 4);
+        return Mathf.clamp((int)(availableWidth() / minCardWidth), 1, 4);
+    }
+
+    float availableWidth(){
+        return Core.graphics.getWidth() / Scl.scl() * 0.9f;
+    }
+
+    /** Whether the bottom buttons don't fit in a single row. */
+    boolean narrow(){
+        return availableWidth() < 800f;
     }
 
     void addCommunityHost(Host host, Table container){
@@ -610,7 +731,7 @@ public class JoinDialog extends BaseDialog{
             servers.add(server);
             saveServers();
             setupRemote();
-            refreshRemote();
+            refreshServer(server);
         }).margin(3f).pad(8f).padRight(4f).top().right();
 
         button[0].row();
@@ -734,7 +855,7 @@ public class JoinDialog extends BaseDialog{
     }
 
     float targetWidth(){
-        return Math.min(Core.graphics.getWidth() / Scl.scl() * 0.9f, 550f);
+        return Math.min(availableWidth() / columns() - 5f, maxCardWidth);
     }
 
     @SuppressWarnings("unchecked")
@@ -852,14 +973,19 @@ public class JoinDialog extends BaseDialog{
         }
     }
 
+    record CommunityResult(ServerGroup group, Host host){}
+
     public static class Server{
         public String ip;
         public int port;
 
         transient Table content;
         transient public Host lastHost;
+        transient boolean pinging;
+        transient int pingId;
 
         void setIP(String ip){
+            lastHost = null; //info of the previous address is no longer valid
             try{
                 boolean isIpv6 = Strings.count(ip, ':') > 1;
                 if(isIpv6 && ip.lastIndexOf("]:") != -1 && ip.lastIndexOf("]:") != ip.length() - 1){
