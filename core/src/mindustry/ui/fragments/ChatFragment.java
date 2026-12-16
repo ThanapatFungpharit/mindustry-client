@@ -25,8 +25,6 @@ import mindustry.graphics.*;
 import mindustry.input.*;
 import mindustry.ui.*;
 
-import java.util.*;
-
 import static arc.Core.*;
 import static mindustry.Vars.*;
 
@@ -119,12 +117,9 @@ public class ChatFragment extends Table{
     // FINISHME: Awful.
     void updateCompletion() {
         if (Autocomplete.matches(chatfield.getText())) {
-            Seq<Autocompleteable> oldCompletion = completion;
             completion = Autocomplete.closest(chatfield.getText()).retainAll(item -> item.matches(chatfield.getText()) > 0.5f);
             if (completion.size > 4) completion.removeRange(0, completion.size - 5);
-            if (!Arrays.equals(completion.items, oldCompletion.items)) {
-                completionPos = completion.size - 1;
-            }
+            completionPos = completion.size - 1;
         } else {
             completion.clear();
         }
@@ -380,39 +375,50 @@ public class ChatFragment extends Table{
             fadetime -= Time.delta / 180f;
         }
 
-        if (completion.any() && shown) {
-            float pos = Reflect.<FloatSeq>get(TextField.class, chatfield, "glyphPositions").peek() + chatfield.x;
-            StringBuilder contents = new StringBuilder();
-            int index = 0;
-            for (Autocompleteable auto : completion) {
-                String completion = auto.getHover(chatfield.getText());
-                StringBuilder sb = new StringBuilder();
-                for (int i = 0; i < Math.min(completion.length(), chatfield.getText().length()); i++) {
-                    if (completion.charAt(i) == chatfield.getText().charAt(i)) {
-                        sb.append(completion.charAt(i));
-                    } else {
-                        break;
-                    }
-                }
-                String ending = completion.substring(sb.length());
-                if (index == completionPos) {
-                    contents.append("[#a9d8ff]");
-                }
-                contents.append(ending);
-                contents.append("[]\n");
-                index++;
-            }
-            font.getCache().clear();
-//            float height = font.getCache().getLayouts().sumf(item -> item.height);
-            float height = font.getData().lineHeight * completion.size;
-//            System.out.println(height);
-            font.getCache().addText(contents.toString(), pos, 10f + height);
-            Draw.color(shadowColor);
-            Fill.crect(pos, 10f + font.getData().lineHeight, font.getCache().getLayouts().max(item -> item.width).width, height - font.getData().lineHeight);
-            Draw.color();
-            font.getCache().draw();
-        }
+        if (completion.any() && shown) drawCompletion();
         Draw.color();
+    }
+
+    /** Draws the rest of the best match behind the typed text and, above the chat field, a list of all matches. */
+    private void drawCompletion(){
+        String input = chatfield.getText();
+        FontCache cache = font.getCache();
+        int selected = Mathf.clamp(completionPos, 0, completion.size - 1);
+        float fieldY = chatfield.y + scene.marginBottom;
+
+        String best = completion.get(selected).getHover(input);
+        float ghostX = chatfield.x + Reflect.<FloatSeq>get(TextField.class, chatfield, "glyphPositions").peek();
+        //long input scrolls inside the field, in which case there is no space left for this anyway
+        boolean ghost = best.startsWith(input) && ghostX < chatfield.x + chatfield.getWidth();
+        if(ghost){
+            cache.clear();
+            cache.setColor(Color.gray);
+            cache.addText(best.substring(input.length()), ghostX, fieldY + chatfield.getHeight() / 2f + font.getCapHeight() / 2f);
+            cache.draw();
+            if(completion.size == 1) return; //the list would only repeat the same thing
+        }
+
+        float pad = Scl.scl(6f), rowHeight = font.getLineHeight() + Scl.scl(4f), width = 0f;
+        for(var item : completion){
+            layout.setText(font, item.getHover(input));
+            width = Math.max(width, layout.width);
+        }
+        width += pad * 2f;
+
+        float x = chatfield.x - pad, y = fieldY + chatfield.getHeight() + Scl.scl(4f);
+        Draw.color(0f, 0f, 0f, 0.85f); //mostly opaque, since this covers chat messages
+        rect(x, y, width, rowHeight * completion.size);
+        Draw.color(hoverColor);
+        rect(x, y + rowHeight * (completion.size - 1 - selected), width, rowHeight);
+        Draw.color();
+
+        //best matches are last, which puts them closest to the chat field
+        cache.clear();
+        for(int i = 0; i < completion.size; i++){
+            cache.setColor(i == selected ? Color.white : Color.lightGray);
+            cache.addText(completion.get(i).getHover(input), x + pad, y + rowHeight * (completion.size - 1 - i) + rowHeight / 2f + font.getCapHeight() / 2f);
+        }
+        cache.draw();
     }
 
     //ping format: "x,y [text]"
