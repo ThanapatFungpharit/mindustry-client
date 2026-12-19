@@ -28,8 +28,6 @@ class AssistantAI(private val bot: BotPlayer) : AIController() {
     private var wantsFire = false
 
     private companion object {
-        /** Below this fraction of its health, a fighting bot stops closing in on its target. */
-        const val RETREAT_HEALTH = 0.35f
         /** Widest arc, in degrees, the following bots spread over behind the main player. */
         const val BEHIND_SPAN = 150f
     }
@@ -59,7 +57,56 @@ class AssistantAI(private val bot: BotPlayer) : AIController() {
         }
     }
 
+    private val feeder by lazy { TurretFeeder(bot.transferActor) } // Lazy: the bot creates its AI before its actor
+
+    /** The bot's own job in its zone. Unlike everything else, it goes on while the main player is dead or far away. */
+    private fun workZone(zone: BotZone) {
+        unit.mineTile = null
+        unit.updateBuilding = zone.role == ZoneRole.REBUILD && bot.assigned.any()
+        if (!unit.updateBuilding) unit.plans.clear()
+        if (zone.role != ZoneRole.FEED) feeder.reset()
+        val enemy = bot.target
+        val supply = if (zone.role == ZoneRole.FEED) feeder.update(BotZones.turrets(zone)) else null
+        when {
+            unit.updateBuilding -> build()
+            supply != null -> if (travel.moveTo(supply, itemTransferRange - tilesize * 3f)) unit.vel.scl(Mathf.clamp(1f - 0.2f * Time.delta))
+            zone.role == ZoneRole.GUARD && enemy != null && !invalid(enemy) && unit.health >= unit.maxHealth * BotCombat.RETREAT_HEALTH -> {
+                val range = unit.type.range * 0.8f
+                if (unit.type.circleTarget) circle(enemy, range) else moveTo(enemy, range, 20f, true, null)
+            }
+            else -> if (travel.moveTo(zone.center, tilesize * 3f)) unit.vel.scl(Mathf.clamp(1f - 0.2f * Time.delta))
+        }
+        wantsBoost = unit.type.canBoost && (!wantsFire || unit.onSolid() || unit.floorOn().isDeep)
+    }
+
+    /** Guards shoot the enemy they were given; the other roles hold fire. */
+    private fun targetZone(zone: BotZone) {
+        wantsFire = false
+        bot.healTarget = null
+        autoTarget = null
+        val enemy = bot.target
+        if (zone.role != ZoneRole.GUARD || enemy == null || invalid(enemy) || !unit.hasWeapons()) return holdFire()
+        super.updateTargeting()
+        wantsFire = unit.isShooting || unit.within(enemy, unit.range())
+        unit.isShooting = wantsFire && !(unit.type.canBoost && unit.isFlying)
+    }
+
+    /** Badly hurt: drop everything and stay at the repair point until repaired. Goes on without the main player, too. */
+    private fun getRepaired(site: Building) {
+        feeder.reset()
+        unit.mineTile = null
+        unit.updateBuilding = false
+        unit.plans.clear()
+        if (travel.moveTo(site, BotRepair.range(site))) unit.vel.scl(Mathf.clamp(1f - 0.2f * Time.delta))
+        wantsBoost = unit.type.canBoost
+    }
+
     override fun updateMovement() {
+        val repairAt = bot.repairAt
+        if (bot.task == BotTask.REPAIR && repairAt != null) return getRepaired(repairAt)
+        val zone = BotZones.get(bot)
+        if (zone != null && bot.task == BotTask.ZONE) return workZone(zone)
+        feeder.reset()
         // player.unit() is null while the main player is dead or respawning: wait in place until they're back
         val leader = player.unit()?.takeIf { !it.dead } ?: return waitForLeader()
         // Paused building takes effect on this frame, before the coordinator has dropped the claims
@@ -76,19 +123,20 @@ class AssistantAI(private val bot: BotPlayer) : AIController() {
                 BotTask.BUILD -> build()
                 BotTask.FIGHT -> fight(leader)
                 BotTask.MINE -> mine()
-                BotTask.FOLLOW -> follow(leader)
+                BotTask.FOLLOW, BotTask.ZONE, BotTask.REPAIR -> follow(leader) // ZONE without a zone: it was just taken away
             }
         }
         // Mechs only land to fight or shoot, and stay up while over blocks, or they'd get stuck or fall into them
         wantsBoost = unit.type.canBoost && ((bot.task != BotTask.FIGHT && !wantsFire) || unit.onSolid() || unit.floorOn().isDeep)
     }
 
-    /** No main player to help: stop building and mining, hover if it can, and slow to a stop. */
+    /** No main player to help: stop building and mining, hover if it can, and slow to a stop, out of enemy fire. */
     private fun waitForLeader() {
         unit.updateBuilding = false
         unit.plans.clear()
         unit.mineTile = null
-        unit.vel.scl(Mathf.clamp(1f - 0.2f * arc.util.Time.delta))
+        // Going to where it already is only moves the bot when it has to get out of enemy fire
+        if (travel.moveTo(unit, tilesize.toFloat())) unit.vel.scl(Mathf.clamp(1f - 0.2f * Time.delta))
         wantsBoost = unit.type.canBoost
     }
 
@@ -98,6 +146,8 @@ class AssistantAI(private val bot: BotPlayer) : AIController() {
      * and weapons. Otherwise it holds fire.
      */
     override fun updateTargeting() {
+        val zone = BotZones.get(bot)
+        if (zone != null && bot.task == BotTask.ZONE) return targetZone(zone)
         wantsFire = false
         bot.healTarget = null
         // Players can't shoot while building or mining
@@ -117,7 +167,7 @@ class AssistantAI(private val bot: BotPlayer) : AIController() {
                 unit.aim(heal.x, heal.y)
                 wantsFire = unit.within(heal, unit.range() + heal.hitSize() / 2f)
             }
-            LeaderIntel.shooting -> {
+            LeaderIntel.shooting && BotCombat.canJoin(unit.type) -> {
                 // Shoot what the main player shoots, which also covers buildings an enemy scan would miss
                 target = null
                 autoTarget = null
@@ -210,7 +260,7 @@ class AssistantAI(private val bot: BotPlayer) : AIController() {
         // Guard the main player: never chase a target away from them
         if (leader.dead || !t.within(leader, BotCoordinator.LEASH)) return follow(leader)
         // Badly hurt: fall back to the main player's side and keep shooting from there, instead of closing in
-        if (unit.health < unit.maxHealth * RETREAT_HEALTH) return follow(leader)
+        if (unit.health < unit.maxHealth * BotCombat.RETREAT_HEALTH) return follow(leader)
         val range = unit.type.range * 0.8f
         if (unit.type.circleTarget) circle(t, range) else moveTo(t, range, 20f, true, null)
     }

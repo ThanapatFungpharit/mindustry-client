@@ -844,6 +844,36 @@ fun setupCommands() {
         }
     }
 
+    register("zone [bot/action] [role/name] [radius] [c]", "client.command.zone.description".bundle()) { args, player ->
+        val zones = mindustry.client.multiclient.BotZones
+        val name = args.getOrNull(1) ?: zones.DEFAULT
+        val slot = args.getOrNull(0)?.removePrefix("#")?.toIntOrNull()
+        if (slot == null) {
+            player.sendMessage(when (args.getOrNull(0)?.lowercase()) {
+                null, "list" -> zones.describe() + zones.names().let { if (it.isEmpty()) "" else "\n" + Core.bundle.format("client.zone.presets", it.joinToString()) }
+                "clear" -> { zones.clear(); Core.bundle.get("client.zone.cleared") }
+                "save" -> Core.bundle.format("client.zone.saved", zones.save(name))
+                "load" -> if (zones.load(name)) zones.describe() else Core.bundle.format("client.zone.nopreset", name)
+                "delete" -> Core.bundle.format(if (zones.delete(name)) "client.zone.deleted" else "client.zone.nopreset", name)
+                else -> Core.bundle.get("client.zone.usage")
+            })
+            return@register
+        }
+        val off = args.getOrNull(1).equals("off", true)
+        val role = mindustry.client.multiclient.ZoneRole.entries.find { it.name.equals(args.getOrNull(1), true) }
+        val atCursor = args.drop(2).any { it.equals("c", true) }
+        val size = args.drop(2).firstOrNull { !it.equals("c", true) }
+        val radius = if (size == null) 15 else Strings.parseInt(size, -1)
+        if (slot !in 1..mindustry.client.multiclient.MultiClient.MAX_BOTS || (role == null && !off) || radius !in 1..zones.MAX_RADIUS) {
+            player.sendMessage(Core.bundle.get("client.zone.usage"))
+            return@register
+        }
+        zones.set(slot - 1, role?.let {
+            mindustry.client.multiclient.BotZone(it, if (atCursor) control.input.rawTileX() else player.tileX(), if (atCursor) control.input.rawTileY() else player.tileY(), radius)
+        })
+        player.sendMessage(zones.describe())
+    }
+
     register("seer", "client.command.seer.description".bundle()) { _, player ->
         if (!Core.settings.getBool("seer-enabled")) {
             player.sendMessage(Core.bundle.get("client.command.seer.disabled"))

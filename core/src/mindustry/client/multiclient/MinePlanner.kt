@@ -38,11 +38,12 @@ object MinePlanner {
         candidates.clear()
     }
 
-    /** Items the core takes that have ore on the map, most needed first. */
+    /** Items the core takes that have ore on the map, most needed first: the ones build plans are waiting for, then by stock. */
     fun rankedItems(): Seq<Item> {
         val core = player.closestCore() ?: return Seq()
         return content.items().select { (indexer.hasOre(it) || indexer.hasWallOre(it)) && core.acceptStack(it, 1, null) > 0 }
             .sort { i -> core.items.get(i) + CoreRates.rate(i, TREND_SECONDS) * HORIZON_MIN }
+            .let { ranked -> ranked.select { BuildReadiness.shortages.contains(it) }.addAll(ranked.select { !BuildReadiness.shortages.contains(it) }) }
     }
 
     /** The ore of [item] a [type] bot should mine: safe from enemies, as close to a core as possible. */

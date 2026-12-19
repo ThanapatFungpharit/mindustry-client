@@ -38,11 +38,16 @@ object IdentityManager {
     private const val PROFILES_KEY = "client-uuid-profiles"
     private const val ACTIVE_KEY = "client-uuid-profile-active"
     private const val USID_PREFIX = "usid-"
+    private const val BOT_PROFILES_KEY = "client-uuid-bot-profiles" // Keys contain "uuid" so "Clear Data" keeps them
+    /** The USID helper bots use on every server (vanilla USIDs are per server, bots reuse one). */
+    const val BOT_USID = "bot"
 
     /** Settings key suffix (`ip:port`) of the server most recently connected to, null if none this session. */
     @JvmStatic var lastServerKey: String? = null
 
     val profiles = Seq<IdentityProfile>()
+    /** Helper bot identities, one per slot. Kept apart from [profiles] so they can't be switched to as the player. */
+    private val botProfiles = Seq<IdentityProfile>()
     private var loaded = false
 
     private fun load() {
@@ -51,6 +56,42 @@ object IdentityManager {
         @Suppress("UNCHECKED_CAST")
         val saved = Core.settings.getJson(PROFILES_KEY, Seq::class.java, IdentityProfile::class.java) { null } as? Seq<IdentityProfile>
         if (saved != null) profiles.set(saved)
+        @Suppress("UNCHECKED_CAST")
+        val savedBots = Core.settings.getJson(BOT_PROFILES_KEY, Seq::class.java, IdentityProfile::class.java) { null } as? Seq<IdentityProfile>
+        if (savedBots != null) botProfiles.set(savedBots)
+    }
+
+    private fun saveBots() = Core.settings.putJson(BOT_PROFILES_KEY, IdentityProfile::class.java, botProfiles)
+
+    /**
+     * The identity helper bot [slot] connects with, created on first use. Ids that older versions saved per slot in the
+     * settings carry over, so servers keep seeing the same accounts. Invalid ids are replaced.
+     */
+    fun botProfile(slot: Int): IdentityProfile {
+        load()
+        val id = "bot$slot"
+        var changed = false
+        val profile = botProfiles.find { it.id == id } ?: IdentityProfile("Helper bot ${slot + 1}", randomId()).also {
+            it.id = id
+            botProfiles.add(it)
+            Core.settings.getString("multiclient-uuid-bot$slot-uuid", null)?.let { old -> it.uuid = old }
+            Core.settings.getString("multiclient-uuid-bot$slot-usid", null)?.let { old -> it.usids.put(BOT_USID, old) }
+            Core.settings.remove("multiclient-uuid-bot$slot-uuid")
+            Core.settings.remove("multiclient-uuid-bot$slot-usid")
+            changed = true // Always save a new profile: the old settings it came from are gone now
+        }
+        if (!isValidId(profile.uuid)) { profile.uuid = randomId(); changed = true }
+        if (!isValidId(profile.usids[BOT_USID] ?: "")) { profile.usids.put(BOT_USID, randomId()); changed = true }
+        if (changed) saveBots()
+        return profile
+    }
+
+    /** Stores an edited bot profile. */
+    fun putBot(profile: IdentityProfile) {
+        load()
+        val index = botProfiles.indexOf { it.id == profile.id }
+        if (index == -1) botProfiles.add(profile) else botProfiles.set(index, profile)
+        saveBots()
     }
 
     private fun save() = Core.settings.putJson(PROFILES_KEY, IdentityProfile::class.java, profiles)

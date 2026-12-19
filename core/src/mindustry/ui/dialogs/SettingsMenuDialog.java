@@ -20,6 +20,7 @@ import arc.util.io.*;
 import mindustry.*;
 import mindustry.client.*;
 import mindustry.client.antigrief.*;
+import mindustry.client.multiclient.MultiClient;
 import mindustry.client.ui.*;
 import mindustry.client.utils.*;
 import mindustry.content.*;
@@ -462,7 +463,7 @@ public class SettingsMenuDialog extends BaseDialog{
         client.checkPref("returnonmove", false);
         client.checkPref("nostrafepenalty", false);
         client.checkPref("decreasedrift", false);
-        client.sliderPref("multiclient-max", 6, 1, 16, String::valueOf); // Client related: multi-client bots
+        client.sliderPref("multiclient-max", 4, 1, MultiClient.MAX_BOTS, String::valueOf); // Client related: multi-client bots
         client.checkPref("multiclient-rebuild", true);
         client.checkPref("multiclient-debug", false);
         // Client related: auto transfer

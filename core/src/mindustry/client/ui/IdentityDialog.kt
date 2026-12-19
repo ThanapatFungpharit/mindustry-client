@@ -5,6 +5,7 @@ import arc.graphics.*
 import arc.scene.ui.*
 import arc.scene.ui.layout.*
 import mindustry.Vars.*
+import mindustry.client.multiclient.MultiClient
 import mindustry.client.utils.*
 import mindustry.gen.*
 import mindustry.graphics.*
@@ -22,7 +23,7 @@ object IdentityDialog : BaseDialog("@client.identity.title") {
             edit(IdentityProfile("Profile $count", IdentityManager.randomId()))
         }.size(210f, 64f)
 
-        cont.add("@client.identity.info").color(Pal.lightishGray).wrap().width(620f).labelAlign(arc.util.Align.center).row()
+        cont.add("@client.identity.info").color(Pal.lightishGray).wrap().width(minOf(620f, ClientTheme.availableWidth(60f))).labelAlign(arc.util.Align.center).row()
         cont.pane(list).grow().padTop(10f)
 
         shown {
@@ -68,12 +69,30 @@ object IdentityDialog : BaseDialog("@client.identity.title") {
                         rebuild()
                     }
                 }.size(48f).disabled(isActive).tooltip("@save.delete")
-            }.width(640f).row()
+            }.width(minOf(640f, ClientTheme.availableWidth(60f))).row()
+        }
+
+        list.add("@client.identity.bots").color(Pal.lightishGray).padTop(20f).row()
+        list.add("@client.identity.bots.info").color(Color.lightGray).width(minOf(620f, ClientTheme.availableWidth(60f))).wrap().padBottom(4f).row()
+        for (slot in 0 until MultiClient.MAX_BOTS) {
+            val profile = IdentityManager.botProfile(slot)
+            list.table(Tex.button) { t ->
+                t.left().margin(10f)
+                t.table { info ->
+                    info.left()
+                    info.add(profile.label).left().row()
+                    info.add("UUID: " + profile.uuid).color(Color.lightGray).left()
+                }.growX().left()
+                t.button(Icon.edit, Styles.clearNonei) { edit(profile.copy(), true) }.size(48f).tooltip("@edit")
+            }.width(minOf(640f, ClientTheme.availableWidth(60f))).row()
         }
     }
 
-    /** Opens an editor on [profile] (a copy); changes are only stored when the player presses save. */
-    private fun edit(profile: IdentityProfile) {
+    /**
+     * Opens an editor on [profile] (a copy); changes are only stored when the player presses save.
+     * [bot]: a helper bot identity, which has a UUID and one USID, no player name and no server list.
+     */
+    private fun edit(profile: IdentityProfile, bot: Boolean = false) {
         val usidTable = Table()
 
         fun idField(value: String, onChange: (String) -> Unit) = TextField(value).apply {
@@ -102,9 +121,11 @@ object IdentityDialog : BaseDialog("@client.identity.title") {
             cont.add("@client.identity.label")
             cont.field(profile.label) { profile.label = it }.width(300f).row()
 
-            cont.add("@client.identity.playername")
-            cont.field(profile.playerName) { profile.playerName = it }.width(300f).get().messageText = "@client.identity.playername.hint"
-            cont.row()
+            if (!bot) {
+                cont.add("@client.identity.playername")
+                cont.field(profile.playerName) { profile.playerName = it }.width(300f).get().messageText = "@client.identity.playername.hint"
+                cont.row()
+            }
 
             cont.add("UUID")
             cont.table { t ->
@@ -114,25 +135,28 @@ object IdentityDialog : BaseDialog("@client.identity.title") {
                 t.button(Icon.copy, Styles.clearNonei) { Core.app.clipboardText = field.text; ui.showInfoFade("@copied") }.size(40f).tooltip("@copy")
             }.row()
 
-            cont.add("@client.identity.usids").colspan(2).padTop(10f).row()
-            cont.pane(usidTable).colspan(2).maxHeight(300f).width(560f).row()
-            rebuildUsids()
+            if (!bot) {
+                cont.add("@client.identity.usids").colspan(2).padTop(10f).row()
+                cont.pane(usidTable).colspan(2).maxHeight(300f).width(minOf(560f, ClientTheme.availableWidth(60f))).row()
+                rebuildUsids()
 
-            cont.table { t ->
-                t.defaults().pad(2f)
-                val server = TextField(IdentityManager.lastServerKey ?: "").apply { messageText = "ip:port" }
-                t.add(server).width(240f)
-                t.button("@client.identity.addusid", Icon.add, Styles.flatt) {
-                    val key = server.text.trim().substringAfter('/')
-                    if (key.isEmpty()) return@button
-                    profile.usids.put(key, profile.usids[key] ?: IdentityManager.randomId())
-                    rebuildUsids()
-                }.size(180f, 40f)
-                t.button("@client.identity.randomizeall", Icon.refresh, Styles.flatt) {
-                    for (key in profile.usids.keys().toSeq()) profile.usids.put(key, IdentityManager.randomId())
-                    rebuildUsids()
-                }.size(180f, 40f)
-            }.colspan(2).row()
+                cont.table { t ->
+                    t.defaults().pad(2f)
+                    val server = TextField(IdentityManager.lastServerKey ?: "").apply { messageText = "ip:port" }
+                    t.add(server).width(240f)
+                    t.button("@client.identity.addusid", Icon.add, Styles.flatt) {
+                        val key = server.text.trim().substringAfter('/')
+                        if (key.isEmpty()) return@button
+                        profile.usids.put(key, profile.usids[key] ?: IdentityManager.randomId())
+                        rebuildUsids()
+                    }.size(180f, 40f)
+                    t.button("@client.identity.randomizeall", Icon.refresh, Styles.flatt) {
+                        for (key in profile.usids.keys().toSeq()) profile.usids.put(key, IdentityManager.randomId())
+                        rebuildUsids()
+                    }.size(180f, 40f)
+                }.colspan(2).row()
+
+            }
 
             buttons.defaults().size(210f, 64f)
             buttons.button("@cancel", Icon.cancel, ::hide)
@@ -143,7 +167,7 @@ object IdentityDialog : BaseDialog("@client.identity.title") {
                     return@button
                 }
                 if (profile.label.isBlank()) profile.label = "Profile"
-                IdentityManager.put(profile)
+                if (bot) IdentityManager.putBot(profile) else IdentityManager.put(profile)
                 hide()
                 rebuild()
             }
