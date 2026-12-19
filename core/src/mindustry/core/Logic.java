@@ -608,7 +608,7 @@ public class Logic implements ApplicationListener{
                 Groups.weather.each(w -> state.envAttrs.add(w.weather.attrs, w.opacity));
 
                 updateEntities();
-                Client.INSTANCE.update();
+                if(!headless) Client.INSTANCE.update(); // Client related: client code can't run on a dedicated server (no netClient/ui)
 
                 Events.fire(Trigger.afterGameUpdate);
             }

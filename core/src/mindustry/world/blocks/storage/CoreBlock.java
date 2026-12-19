@@ -937,7 +937,7 @@ public class CoreBlock extends StorageBlock{
                 incinerateEffect(this, source);
                 noEffect = false;
             }
-            if(team == player.team() && items.get(item) < storageCapacity) ui.hudfrag.coreItems.addItem(item, 1);
+            if(!headless && team == player.team() && items.get(item) < storageCapacity) ui.hudfrag.coreItems.addItem(item, 1); // Client related: no player/ui on a dedicated server
         }
 
         @Override
