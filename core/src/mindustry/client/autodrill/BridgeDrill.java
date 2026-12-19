@@ -26,6 +26,18 @@ import java.util.InputMismatchException;
 
 
 public class BridgeDrill {
+    /**
+     * Positions of bridges this tool queued. When the player finishes one, ItemBridge.playerPlaced would link the
+     * last unlinked bridge the player built into it (vanilla drag-placement convenience), hooking unrelated bridges
+     * into the layout. Those bridges already carry their own link, so the auto-link is skipped for them.
+     */
+    public static final IntSet placedBridges = new IntSet();
+
+    /** @return whether the bridge at [pos] was queued by this tool; forgets it, as the check runs once per build */
+    public static boolean consumePlacedBridge(int pos) {
+        return placedBridges.remove(pos);
+    }
+
     public static void fill(Tile tile, Drill drill, Direction direction) {
         if (drill.size != 2) throw new InputMismatchException("Drill must have a size of 2");
 
@@ -105,78 +117,45 @@ public class BridgeDrill {
         }
         if (Util.DEBUG) Log.info("[AutoDrill] BridgeDrill: " + outlets.size + "/" + outletCount + " outlets");
 
-        // Existing bridges of our team near the patch can also take items.
-        addExistingBridges(nodes, roots, team, range);
-
-        // --- Phase 4: route the bridge network (BFS from the outlet) ---
-        // Bridges hop over anything, so the graph links any two nodes in line within
-        // range. BFS gives each node the fewest-hop route to an outlet; nodes it cannot
-        // reach are dropped instead of being placed as dead ends.
-        IntIntMap parent = new IntIntMap();
-        IntIntMap depth = new IntIntMap();
-        Queue<Integer> queue = new Queue<>();
-        for (IntSet.IntSetIterator it = new IntSet.IntSetIterator(roots); it.hasNext; ) {
-            int r = it.next();
-            depth.put(r, 0);
-            queue.addLast(r);
+        // Existing bridges of our team near the patch can also take items. Off by default: any bridge in line would do,
+        // including ones of unrelated lines, so the layout would feed into bridges the player never meant to use.
+        // Each existing bridge belongs to a chain (keyed by the bridge the chain ends at) with a spare capacity, in ore
+        // tiles of this drill type, so the new drills never push a chain past what one bridge line can carry.
+        IntIntMap chainOf = new IntIntMap(); // existing root -> chain end
+        IntIntMap chainBudget = new IntIntMap(); // chain end -> ore tiles it can still take
+        if (Core.settings.getBool("autodrill-link-existing-bridges", false)) {
+            addExistingBridges(nodes, roots, team, range, drill, source.drop(), bridge, chainOf, chainBudget);
         }
-        while (!queue.isEmpty()) {
-            int cur = queue.removeFirst();
-            int cx = Point2.x(cur), cy = Point2.y(cur);
-            int curDepth = depth.get(cur, 0);
-            for (Direction dir : Direction.values()) {
-                // nearest node first: shorter links, more regular layout
-                for (int dist = 1; dist <= range; dist++) {
-                    int n = Point2.pack(cx + dir.p.x * dist, cy + dir.p.y * dist);
-                    if (!nodes.contains(n) || depth.containsKey(n)) continue;
-                    depth.put(n, curDepth + 1);
-                    parent.put(n, cur);
-                    queue.addLast(n);
+
+        // --- Phases 4 and 5: route, then drop any existing chain the drills would overload and route again ---
+        Routing r;
+        while (true) {
+            r = route(drillPlans, drillOutputs, drillOres, nodes, roots, drill, range);
+            IntIntMap chainLoad = new IntIntMap();
+            for (IntIntMap.Entry e : chainOf) chainLoad.increment(e.value, r.load.get(e.key, 0));
+            boolean overloaded = false;
+            for (IntIntMap.Entry e : chainLoad) {
+                if (e.value <= chainBudget.get(e.key, 0)) continue;
+                overloaded = true;
+                if (Util.DEBUG) Log.info("[AutoDrill] BridgeDrill: existing chain ending at " + Point2.unpack(e.key) + " would carry "
+                    + e.value + " ore tiles of output, only " + chainBudget.get(e.key, 0) + " fit; not using it");
+                IntSeq banned = new IntSeq();
+                for (IntIntMap.Entry c : chainOf) if (c.value == e.key) banned.add(c.key);
+                for (int i = 0; i < banned.size; i++) {
+                    nodes.remove(banned.get(i));
+                    roots.remove(banned.get(i));
+                    chainOf.remove(banned.get(i), 0);
                 }
             }
+            if (!overloaded) break;
         }
-
-        // --- Phase 5: keep drills that reach an outlet, and only the bridges they use ---
-        // A linked bridge refuses items coming from the side it links toward (ItemBridge.checkAccept),
-        // so a drill's output bridge must not link across that drill. The BFS parent ignores drills,
-        // so each output gets a parent (any reached node with a lower depth, which keeps the network
-        // acyclic) whose direction is allowed for every drill that feeds it.
-        Seq<BuildPlan> allPlans = new Seq<>();
-        IntMap<IntSeq> blockedDirs = new IntMap<>(); // output node -> directions toward the drills it serves
-        IntIntMap load = new IntIntMap(); // node -> ore tiles of the drills whose items pass through it
-        int dropped = 0;
-        for (BuildPlan dp : drillPlans) {
-            IntSeq outputs = drillOutputs.get(dp);
-            int best = -1, bestDepth = Integer.MAX_VALUE, bestParent = -1;
-            for (int i = 0; i < outputs.size; i++) {
-                int o = outputs.get(i);
-                int d = depth.get(o, -1);
-                if (d < 0 || d >= bestDepth || roots.contains(o)) continue;
-                int toDrill = directionToward(o, dp, drill);
-                int p = findParent(o, toDrill, blockedDirs.get(o), nodes, depth, parent.get(o, -1), range);
-                if (p == -1) continue;
-                best = o;
-                bestDepth = d;
-                bestParent = p;
-            }
-            if (best == -1) {
-                dropped++;
-                continue;
-            }
-            allPlans.add(dp);
-            parent.put(best, bestParent);
-            load.increment(best, drillOres.get(Point2.pack(dp.x, dp.y), 1));
-            IntSeq blocked = blockedDirs.get(best);
-            if (blocked == null) blockedDirs.put(best, blocked = new IntSeq());
-            int toDrill = directionToward(best, dp, drill);
-            if (toDrill != -1 && !blocked.contains(toDrill)) blocked.add(toDrill);
-        }
-
-        balanceLoad(load, parent, depth, blockedDirs, nodes, roots, range);
+        Seq<BuildPlan> allPlans = r.plans;
+        IntIntMap parent = r.parent, depth = r.depth;
+        int dropped = r.dropped;
 
         // Collect the bridges along each kept drill's route; existing bridges are roots but are not re-placed
         IntSet used = new IntSet();
-        for (IntMap.Entry<IntSeq> e : blockedDirs) {
+        for (IntMap.Entry<IntSeq> e : r.blockedDirs) {
             for (int p = e.key; p != -1; p = parent.get(p, -1)) {
                 if (roots.contains(p)) {
                     if (outletSet.contains(p)) used.add(p);
@@ -214,6 +193,9 @@ public class BridgeDrill {
         }
 
         // --- Commit phase ---
+        for (BuildPlan plan : allPlans) {
+            if (plan.block == Blocks.itemBridge) placedBridges.add(Point2.pack(plan.x, plan.y));
+        }
         Util.commitPlans(allPlans);
 
         if (Util.DEBUG) {
@@ -222,13 +204,91 @@ public class BridgeDrill {
         }
     }
 
+    private static class Routing {
+        final IntIntMap parent = new IntIntMap(), depth = new IntIntMap();
+        final IntIntMap load = new IntIntMap(); // node -> ore tiles of the drills whose items pass through it
+        final IntMap<IntSeq> blockedDirs = new IntMap<>(); // output node -> directions toward the drills it serves
+        final Seq<BuildPlan> plans = new Seq<>(); // the drills that reach a root
+        int dropped;
+    }
+
+    private static Routing route(Seq<BuildPlan> drillPlans, ObjectMap<BuildPlan, IntSeq> drillOutputs, IntIntMap drillOres,
+                                 IntSet nodes, IntSet roots, Drill drill, int range) {
+        Routing r = new Routing();
+        IntIntMap parent = r.parent, depth = r.depth;
+
+        // Phase 4: bridges hop over anything, so the graph links any two nodes in line within range. BFS gives each
+        // node the fewest-hop route to a root; nodes it cannot reach are dropped instead of being placed as dead ends.
+        Queue<Integer> queue = new Queue<>();
+        for (IntSet.IntSetIterator it = new IntSet.IntSetIterator(roots); it.hasNext; ) {
+            int root = it.next();
+            depth.put(root, 0);
+            queue.addLast(root);
+        }
+        while (!queue.isEmpty()) {
+            int cur = queue.removeFirst();
+            int cx = Point2.x(cur), cy = Point2.y(cur);
+            int curDepth = depth.get(cur, 0);
+            for (Direction dir : Direction.values()) {
+                // nearest node first: shorter links, more regular layout
+                for (int dist = 1; dist <= range; dist++) {
+                    int n = Point2.pack(cx + dir.p.x * dist, cy + dir.p.y * dist);
+                    if (!nodes.contains(n) || depth.containsKey(n)) continue;
+                    depth.put(n, curDepth + 1);
+                    parent.put(n, cur);
+                    queue.addLast(n);
+                }
+            }
+        }
+
+        // Phase 5: keep drills that reach a root, and only the bridges they use.
+        // A linked bridge refuses items coming from the side it links toward (ItemBridge.checkAccept),
+        // so a drill's output bridge must not link across that drill. The BFS parent ignores drills,
+        // so each output gets a parent (any reached node with a lower depth, which keeps the network
+        // acyclic) whose direction is allowed for every drill that feeds it.
+        for (BuildPlan dp : drillPlans) {
+            IntSeq outputs = drillOutputs.get(dp);
+            int best = -1, bestDepth = Integer.MAX_VALUE, bestParent = -1;
+            for (int i = 0; i < outputs.size; i++) {
+                int o = outputs.get(i);
+                int d = depth.get(o, -1);
+                if (d < 0 || d >= bestDepth || roots.contains(o)) continue;
+                int toDrill = directionToward(o, dp, drill);
+                int p = findParent(o, toDrill, r.blockedDirs.get(o), nodes, depth, parent.get(o, -1), range);
+                if (p == -1) continue;
+                best = o;
+                bestDepth = d;
+                bestParent = p;
+            }
+            if (best == -1) {
+                r.dropped++;
+                continue;
+            }
+            r.plans.add(dp);
+            parent.put(best, bestParent);
+            r.load.increment(best, drillOres.get(Point2.pack(dp.x, dp.y), 1));
+            IntSeq blocked = r.blockedDirs.get(best);
+            if (blocked == null) r.blockedDirs.put(best, blocked = new IntSeq());
+            int toDrill = directionToward(best, dp, drill);
+            if (toDrill != -1 && !blocked.contains(toDrill)) blocked.add(toDrill);
+        }
+
+        balanceLoad(r.load, parent, depth, r.blockedDirs, nodes, roots, range);
+        return r;
+    }
+
+    /** Items per second one bridge line carries. */
+    private static float bridgeCapacity(ItemBridge bridge) {
+        return bridge instanceof BufferedItemBridge b ? b.displayedSpeed : 60f / Math.max(bridge.transportTime, 1f);
+    }
+
     /** How many outlets the drills need so no bridge chain is overloaded; 1 when multiple outlets are disabled. */
     private static int outletCount(IntIntMap drillOres, Drill drill, Item item, ItemBridge bridge) {
         if (item == null || !Core.settings.getBool("autodrill-multiple-outlets", true)) return 1;
         int ores = 0;
         for (IntIntMap.Entry e : drillOres) ores += e.value;
         float rate = 60f / drill.getDrillTime(item) * ores; // items/second of the whole patch
-        float capacity = bridge instanceof BufferedItemBridge b ? b.displayedSpeed : 60f / Math.max(bridge.transportTime, 1f);
+        float capacity = bridgeCapacity(bridge)*0.95f; // 5% safety magin
         return Math.max(1, Mathf.ceil(rate / capacity));
     }
 
@@ -436,11 +496,16 @@ public class BridgeDrill {
     }
 
     /**
-     * Add item bridges of our team that sit in line with, and in range of, a
-     * candidate node. They become extra roots: new bridges may link into them,
-     * as the original mod did, but they are never reconfigured.
+     * Add item bridges of our team that sit in line with, and in range of, a candidate node and whose chain has room
+     * left. They become extra roots: new bridges may link into them, but they are never reconfigured.
+     * Fills [chainOf] (bridge -> end of its chain) and [chainBudget] (chain end -> ore tiles of [drill] mining [item]
+     * the chain can still take).
      */
-    private static void addExistingBridges(IntSet nodes, IntSet roots, Team team, int range) {
+    private static void addExistingBridges(IntSet nodes, IntSet roots, Team team, int range, Drill drill, Item item,
+                                           ItemBridge bridge, IntIntMap chainOf, IntIntMap chainBudget) {
+        float perOre = item == null ? 0f : 60f / drill.getDrillTime(item); // items/second one ore tile adds
+        float capacity = bridgeCapacity(bridge);
+        IntSet checked = new IntSet();
         IntSeq candidates = new IntSet.IntSetIterator(nodes).toArray();
         for (int i = 0; i < candidates.size; i++) {
             int p = candidates.get(i);
@@ -448,14 +513,66 @@ public class BridgeDrill {
             for (Direction dir : Direction.values()) {
                 for (int dist = 1; dist <= range; dist++) {
                     Tile t = Vars.world.tile(x + dir.p.x * dist, y + dir.p.y * dist);
-                    if (t == null || t.build == null) continue;
-                    if (t.block() == Blocks.itemBridge && t.build.team == team && t.build.tile == t) {
-                        nodes.add(t.pos());
-                        roots.add(t.pos());
+                    if (t == null || !(t.build instanceof ItemBridge.ItemBridgeBuild b) || t.block() != Blocks.itemBridge
+                        || b.team != team || b.tile != t || !checked.add(t.pos())) continue;
+                    int end = chainEnd(b);
+                    if (end == -1) continue; // loops back on itself
+                    if (!chainBudget.containsKey(end)) {
+                        float spare = capacity - chainFlow((ItemBridge.ItemBridgeBuild)Vars.world.build(end), capacity);
+                        chainBudget.put(end, perOre <= 0f ? 0 : (int)(spare / perOre));
                     }
+                    if (chainBudget.get(end, 0) <= 0) continue; // already full
+                    nodes.add(t.pos());
+                    roots.add(t.pos());
+                    chainOf.put(t.pos(), end);
                 }
             }
         }
+    }
+
+    /** The bridge at the end of [b]'s chain, following links, or -1 if the links loop. */
+    private static int chainEnd(ItemBridge.ItemBridgeBuild b) {
+        IntSet seen = new IntSet();
+        while (seen.add(b.pos())) {
+            if (!(Vars.world.build(b.link) instanceof ItemBridge.ItemBridgeBuild next) || !((ItemBridge)b.block).linkValid(b.tile, next.tile)) return b.pos();
+            b = next;
+        }
+        return -1;
+    }
+
+    /**
+     * Items per second already entering the chain ending at [end]: the bridges feeding into it, through their incoming
+     * links, and what the buildings next to them push in. Drills count at their full (boosted when watered) rate.
+     * Anything else that could push items in, like a conveyor facing a bridge or a factory, can't be measured,
+     * so it is assumed to fill the chain.
+     */
+    private static float chainFlow(ItemBridge.ItemBridgeBuild end, float capacity) {
+        float flow = 0f;
+        IntSet seen = new IntSet();
+        Queue<ItemBridge.ItemBridgeBuild> queue = new Queue<>();
+        queue.addLast(end);
+        seen.add(end.pos());
+        while (!queue.isEmpty()) {
+            ItemBridge.ItemBridgeBuild b = queue.removeFirst();
+            for (int i = 0; i < b.incoming.size; i++) {
+                if (Vars.world.build(b.incoming.get(i)) instanceof ItemBridge.ItemBridgeBuild in && in.link == b.pos() && seen.add(in.pos())) {
+                    queue.addLast(in);
+                }
+            }
+            for (mindustry.gen.Building other : b.proximity) {
+                if (other instanceof ItemBridge.ItemBridgeBuild) continue; // a linked bridge only passes items along its link
+                if (other instanceof Drill.DrillBuild d) {
+                    if (d.dominantItem == null || d.dominantItems <= 0) continue;
+                    Drill db = (Drill)d.block;
+                    float rate = 60f / db.getDrillTime(d.dominantItem) * d.dominantItems;
+                    if (d.optionalEfficiency > 0f) rate *= db.liquidBoostIntensity * db.liquidBoostIntensity;
+                    flow += Math.max(rate, d.lastDrillSpeed * 60f * d.timeScale());
+                } else if (other.block.outputsItems() && !(other.block.rotate && other.front() != b)) {
+                    return capacity;
+                }
+            }
+        }
+        return flow;
     }
 
     private static boolean isDrillTile(Tile tile) {

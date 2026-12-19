@@ -6,11 +6,9 @@ import arc.graphics.g2d.*;
 import arc.input.*;
 import arc.math.*;
 import arc.math.geom.*;
-import arc.scene.ui.*;
 import arc.scene.ui.layout.*;
 import arc.struct.*;
 import arc.util.*;
-import mindustry.*;
 import mindustry.client.ui.*;
 import mindustry.content.*;
 import mindustry.game.*;
@@ -271,6 +269,7 @@ public class AutoDrill {
             Log.err("[AutoDrill] Failed to fill with " + block.name, e);
             ui.showException(e);
         }
+        enabled = true;
         selectedTile = null;
     }
 

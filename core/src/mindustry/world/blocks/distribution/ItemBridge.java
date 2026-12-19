@@ -72,7 +72,10 @@ public class ItemBridge extends Block{
         config(Integer.class, (ItemBridgeBuild tile, Integer i) -> tile.link = i);
 
         //no reason to keep this in memory
-        Events.on(EventType.ResetEvent.class, e -> lastBuild = null);
+        Events.on(EventType.ResetEvent.class, e -> {
+            lastBuild = null;
+            mindustry.client.autodrill.BridgeDrill.placedBridges.clear(); // Client related
+        });
     }
 
     @Override
@@ -239,7 +242,8 @@ public class ItemBridge extends Block{
         public void playerPlaced(Object config){
             super.playerPlaced(config);
 
-            Tile link = findLink(tile.x, tile.y);
+            // Client related: Auto Drill bridges come with their own links, don't hook the last placed bridge into them
+            Tile link = mindustry.client.autodrill.BridgeDrill.consumePlacedBridge(tile.pos()) ? null : findLink(tile.x, tile.y);
             if(linkValid(tile, link) && this.link != link.pos() && !proximity.contains(link.build)){
                 link.build.configure(tile.pos());
             }
