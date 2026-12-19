@@ -88,6 +88,11 @@
  * {p}mute <player> - Searches for the player name / id and mutes messages coming from that player.(The symbols infront of names [if the server does add symbols] are required when using name search)
  * {p}unmute <player> - Same as {p}mute
  * {p}clearmutes - Clears the list of muted players
+ * {p}starving - list idle buildings, grouped by what is really causing it
+ * {p}waves [count] - compare the coming waves with the turrets on their way
+ * {p}refill - carry ammo from the core to every turret that is low
+ * {p}ratio [item] [rate] - calculate the factories, drills and power an item needs
+ * {p}deathreport - show again what killed you last
  * {p}admin [option] - open admin settings ('settings') or leave logs ('leaves')
  // * {p}hh - Switches between all io servers and does /novote aka pet point farmer
  // * {p}rebuild <timestart> <timerange> <radius> - Searches through tile log history and rebuilds buildings from the specified time range and radius. (Bye bye griefers)

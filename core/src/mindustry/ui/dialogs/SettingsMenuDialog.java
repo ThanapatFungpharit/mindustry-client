@@ -425,6 +425,10 @@ public class SettingsMenuDialog extends BaseDialog{
         client.checkPref("powersplitwarnings", true); // FINISHME: Add a minimum building requirement and a setting for it
         client.checkPref("viruswarnings", true, b -> LExecutor.virusWarnings = b);
         client.checkPref("removecorenukes", false);
+        client.checkPref("griefalerts", true);
+        client.sliderPref("griefalerts-break", 25, 5, 100, 5, String::valueOf);
+        client.sliderPref("griefalerts-power", 8, 1, 50, 1, String::valueOf);
+        client.sliderPref("griefalerts-config", 25, 5, 100, 5, String::valueOf);
         client.checkPref("seer-enabled", false);
 
         client.category("chat");
@@ -433,6 +437,7 @@ public class SettingsMenuDialog extends BaseDialog{
         client.checkPref("clearchatonleave", true);
         client.checkPref("logmsgstoconsole", true);
         client.checkPref("clientjoinleave", true);
+        client.checkPref("showidinjoin", false);
         client.checkPref("showidinjoinleave", false);
         client.checkPref("highlightcryptomsg", true);
         client.checkPref("highlightclientmsg", false);
@@ -460,6 +465,16 @@ public class SettingsMenuDialog extends BaseDialog{
         client.sliderPref("multiclient-max", 6, 1, 16, String::valueOf); // Client related: multi-client bots
         client.checkPref("multiclient-rebuild", true);
         client.checkPref("multiclient-debug", false);
+        // Client related: auto transfer
+        client.checkPref("autotransfer-fromcores", true, b -> AutoTransfer.loadSettings());
+        client.checkPref("autotransfer-fromcontainers", true, b -> AutoTransfer.loadSettings());
+        client.sliderPref("autotransfer-mincoreitems", 100, 0, 2000, 50, String::valueOf, i -> AutoTransfer.loadSettings());
+        client.sliderPref("autotransfer-mintransfertotal", 10, 1, 100, String::valueOf, i -> AutoTransfer.loadSettings());
+        client.sliderPref("autotransfer-mintransfer", 2, 1, 20, String::valueOf, i -> AutoTransfer.loadSettings());
+        client.sliderPref("autotransfer-satisfiedpercent", 60, 0, 100, 5, i -> i + "%", i -> AutoTransfer.loadSettings());
+        client.sliderPref("autotransfer-transferdelay", 10, 1, 60, i -> Strings.fixed(i / 60f, 2) + "s", i -> AutoTransfer.loadSettings());
+        client.checkPref("autotransfer-drain", false, b -> AutoTransfer.loadSettings());
+        client.checkPref("autotransfer-draintocontainers", false, b -> AutoTransfer.loadSettings());
         client.checkPref("zerodrift", false);
         client.checkPref("fastrespawn", false);
 
@@ -516,6 +531,17 @@ public class SettingsMenuDialog extends BaseDialog{
         client.checkPref("overloadalarm-notify", true);
         client.sliderPref("overloadalarm-delay", 5, 1, 30, 1, s -> s + "s");
         client.checkPref("deathmarker", true);
+        client.checkPref("deathreport", true);
+        client.checkPref("starvation", true);
+        client.checkPref("starvation-notify", false);
+        client.sliderPref("starvation-delay", 10, 1, 60, 1, s -> s + "s");
+        client.checkPref("coreforecast", true);
+        client.checkPref("queueforecast", true);
+        client.checkPref("ammooverlay", true);
+        client.sliderPref("ammooverlay-threshold", 25, 5, 70, 5, s -> s + "%");
+        client.checkPref("wavewarnings", true);
+        client.sliderPref("wavewarnings-ahead", 10, 1, 30, 1, String::valueOf);
+        client.checkPref("schematiccheck", true);
         client.checkPref("alwaysfullnumbers", false);
         client.checkPref("enableunderwaterenv", true);
         client.checkPref("alwaysshowteams", false);
@@ -537,6 +563,7 @@ public class SettingsMenuDialog extends BaseDialog{
         client.sliderPref("autodrill-tile-max-tiles", 300, 25, 1000, 25, String::valueOf);
         client.sliderPref("autodrill-tile-min-efficiency", 50, 0, 100, 5, i -> i + "%");
         client.checkPref("autodrill-tile-power-nodes", true);
+
         client.category("mindcode");
         client.checkPref("mindcode-autocomplete", true);
         client.checkPref("mindcode-autoopen", true);
@@ -766,6 +793,7 @@ public class SettingsMenuDialog extends BaseDialog{
         graphics.checkPref("showpings", true);
         graphics.checkPref("showotherbuildplans", true);
         graphics.checkPref("indicators", true);
+        graphics.checkPref("buildplanindicators", true);
         // graphics.checkPref("showweather", true); FINISHME: Move client weather alpha to this
         graphics.checkPref("animatedwater", true);
 

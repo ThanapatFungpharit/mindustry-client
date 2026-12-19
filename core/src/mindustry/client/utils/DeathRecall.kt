@@ -30,6 +30,7 @@ object DeathRecall {
             if (it.unit.isLocal()) {
                 deathPos = Vec2(it.unit.x, it.unit.y)
                 deathUnitName = it.unit.type.localizedName
+                DeathReport.died(it.unit)
             }
         }
         Events.on(WorldLoadEvent::class.java) { deathPos = null }

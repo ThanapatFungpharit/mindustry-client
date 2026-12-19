@@ -209,6 +209,32 @@ fun setupCommands() {
         player.sendMessage(result)
     }
 
+    register("starving", Core.bundle.get("client.command.starving.description")) { _, player ->
+        val causes = StarvationFinder.report()
+        player.sendMessage(if (causes.isEmpty()) Core.bundle.get("client.command.starving.none") else buildString {
+            append(Core.bundle.format("client.command.starving.header", causes.sumOf { it.second }))
+            for ((cause, affected) in causes.take(10))
+                append("\n").append(Core.bundle.format("client.command.starving.entry", affected, cause.build.block.localizedName, cause.build.tileX(), cause.build.tileY(), cause.describe()))
+            if (causes.size > 10) append("\n[lightgray]+").append(causes.size - 10)
+        })
+    }
+
+    register("waves [count]", Core.bundle.get("client.command.waves.description")) { args, player ->
+        player.sendMessage(WaveReadiness.describe((if (args.isEmpty()) 10 else Strings.parseInt(args[0], 10)).coerceIn(1, 50)))
+    }
+
+    register("refill", Core.bundle.get("client.command.refill.description")) { _, _ -> AmmoOverlay.refill() }
+
+    register("deathreport", Core.bundle.get("client.command.deathreport.description")) { _, player ->
+        player.sendMessage(DeathReport.last ?: Core.bundle.get("client.command.back.none"))
+    }
+
+    register("ratio [item] [rate]", Core.bundle.get("client.command.ratio.description")) { args, player ->
+        val rate = args.getOrNull(1)?.let { Strings.parseFloat(it, -1f) }
+        if (rate != null && rate <= 0f) player.sendMessage(Core.bundle.get("client.command.ratio.invalid"))
+        else RatioDialog.show(args.getOrNull(0)?.let { findItem(it) }, rate)
+    }
+
     register("mentions [add/remove/list/clear] [word...]", Core.bundle.get("client.command.mentions.description")) { args, player ->
         val action = args.getOrElse(0) { "list" }.lowercase()
         val word = args.getOrNull(1)?.trim()

@@ -21,6 +21,7 @@ import mindustry.client.*;
 import mindustry.client.communication.*;
 import mindustry.client.navigation.*;
 import mindustry.client.ui.*;
+import mindustry.client.utils.*;
 import mindustry.ctype.*;
 import mindustry.game.*;
 import mindustry.gen.*;
@@ -984,6 +985,7 @@ public class SchematicsDialog extends BaseDialog{
                     }
                 }).row();
             }
+            SchematicCheck.build(inner, schem); // Client related
 
             if(!schem.description().isEmpty()){
                 inner.add("[lightgray]" + schem.description()).wrap().padTop(20).growX().maxWidth(500).padLeft(8).padRight(8).row();

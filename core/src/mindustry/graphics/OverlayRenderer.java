@@ -158,6 +158,19 @@ public class OverlayRenderer{
                     }
                 });
             }
+
+            // Build plan indicator: points toward the next plan to be built when it is off-screen
+            if(Core.settings.getBool("buildplanindicators") && player.unit() != null){
+                BuildPlan next = frozenPlans.size > 0 ? frozenPlans.first() : (player.unit().plans.size > 0 ? player.unit().plans.first() : null);
+                if(next != null && !rect.setSize(Core.camera.width * 0.9f, Core.camera.height * 0.9f)
+                .setCenter(Core.camera.position.x, Core.camera.position.y).contains(next.drawx(), next.drawy())){
+                    Tmp.v1.set(next.drawx(), next.drawy()).sub(player).setLength(indicatorLength);
+
+                    Lines.stroke(1f, Pal.freeze);
+                    Lines.lineAngle(player.x + Tmp.v1.x, player.y + Tmp.v1.y, Tmp.v1.angle(), 3f);
+                    Draw.reset();
+                }
+            }
         }
 
         InputHandler input = control.input;

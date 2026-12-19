@@ -142,6 +142,12 @@ class ClientLogic {
                     found.addButton(e.player.name) { Spectate.spectate(e.player) }
                 }
             }
+
+            if (settings.getBool("showidinjoin")) {
+                val id = e.player.id.toString()
+                ui.chatfrag.addMsg(bundle.format("client.connected.withid", id))
+                    .addButton(id) { app.clipboardText = "!undo $id" }
+            }
         }
 
         Events.on(PlayerLeave::class.java) { e -> // Run when a player leaves the server

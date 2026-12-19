@@ -54,7 +54,13 @@ object Client {
         DeathRecall.init()
         FindMarker.init()
         CoreRates.init()
+        DeathReport.init()
+        StarvationFinder.init()
+        AmmoOverlay.init()
+        WaveReadiness.init()
         Seer.init()
+        GriefAlerts.init()
+        mindustry.client.ui.InfoPanel.init()
         CombatOverlays.init()
         mindustry.client.autodrill.AutoDrill.init()
         mindustry.client.scheme.SchemeVars.init()
@@ -89,6 +95,11 @@ object Client {
         BoulderBreaker.update()
         DeathRecall.update()
         CoreRates.update()
+        DeathReport.update()
+        StarvationFinder.update()
+        AmmoOverlay.update()
+        WaveReadiness.update()
+        mindustry.client.ui.InfoPanel.update()
         mindustry.client.multiclient.MultiClient.update()
 
         // Ratelimit reset handling
@@ -110,6 +121,8 @@ object Client {
         Spectate.draw()
         autoTransfer.draw()
         OverloadAlarm.draw()
+        StarvationFinder.draw()
+        AmmoOverlay.draw()
         DeathRecall.draw()
         FindMarker.draw()
         mindustry.client.autodrill.AutoDrill.draw()
@@ -118,7 +131,7 @@ object Client {
         // Spawn path
         if (spawnTime < 0 && spawner.spawns.size < 50) { // FINISHME: Repetitive code, squash down
             Draw.color(state.rules.waveTeam.color)
-            if (timer.get(1, 1 * 60F)) { // We still cache the start points as eachGroundSpawn is expensive. FINISHME: Should this actually use spawnTime?
+            if (timer.get(1, 1 * 60F)) { // Cache the start points and the paths as walking the flow field every frame is expensive. FINISHME: Should this actually use spawnTime?
                 tiles.clear()
                 tilesFlying.clear()
                 spawner.eachGroundSpawn { x, y -> tiles.add(world.tile(x, y) ?: return@eachGroundSpawn) }
@@ -141,6 +154,7 @@ object Client {
                 Lines.beginLine()
                 for (j in start..<end step 2) Lines.linePoint(groundPathPoints.get(j), groundPathPoints.get(j + 1))
                 Lines.endLine()
+                start = end
             }
 
             Draw.alpha(.5F)
