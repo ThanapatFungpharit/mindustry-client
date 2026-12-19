@@ -160,7 +160,7 @@ object AStarNavigatorOptimised : Navigator() {
             while (!queue.isEmpty) {
                 val i = queue.removeFirst()
                 //Log.debug("Evaluating @ (@ more in queue)", i, queue.size)
-                if (removed.get(i)) continue // do not clear the inQueue status of removed (whats the point)
+                if (removed.get(i)) continue // do not clear the inQueue status of removed (what's the point)
                 if (recycle.getAndClear(i)) {
                     //Log.debug("Recycled @", i)
                     queue.addLast(i)

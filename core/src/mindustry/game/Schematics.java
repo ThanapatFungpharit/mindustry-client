@@ -44,6 +44,7 @@ import java.util.concurrent.*;
 import java.util.zip.*;
 
 import static mindustry.Vars.*;
+import static mindustry.maps.Maps.getFi;
 
 /** Handles schematics.*/
 public class Schematics implements Loadable{
@@ -58,18 +59,18 @@ public class Schematics implements Loadable{
     private static final int maxPreviewsMobile = 32;
     private static final int resolution = 32;
 
-    private OptimizedByteArrayOutputStream out = new OptimizedByteArrayOutputStream(1024);
-    private Seq<Schematic> all = new Seq<>();
-    private OrderedMap<Schematic, FrameBuffer> previews = new OrderedMap<>();
-    private ObjectSet<Schematic> errored = new ObjectSet<>();
-    private ObjectMap<CoreBlock, Seq<Schematic>> loadouts = new ObjectMap<>();
-    private ObjectMap<CoreBlock, Schematic> defaultLoadouts = new ObjectMap<>();
+    private final OptimizedByteArrayOutputStream out = new OptimizedByteArrayOutputStream(1024);
+    private final Seq<Schematic> all = new Seq<>();
+    private final OrderedMap<Schematic, FrameBuffer> previews = new OrderedMap<>();
+    private final ObjectSet<Schematic> errored = new ObjectSet<>();
+    private final ObjectMap<CoreBlock, Seq<Schematic>> loadouts = new ObjectMap<>();
+    private final ObjectMap<CoreBlock, Schematic> defaultLoadouts = new ObjectMap<>();
     private FrameBuffer shadowBuffer;
     private Texture errorTexture;
     private long lastClearTime;
 
     public Schematics(){
-        Events.on(ClientLoadEvent.class, event -> {
+        Events.on(ClientLoadEvent.class, _ -> {
             errorTexture = new Texture("sprites/error.png");
         });
     }
@@ -364,15 +365,7 @@ public class Schematics implements Loadable{
 
     Fi findFile(String schematicName){
         if(schematicName.isEmpty()) schematicName = "empty";
-        Fi result = null;
-        int index = 0;
-
-        while(result == null || result.exists()){
-            result = schematicDirectory.child(schematicName + (index == 0 ? "" : "_" + index) + "." + schematicExtension);
-            index ++;
-        }
-
-        return result;
+        return getFi(schematicName, Vars.schematicDirectory, Vars.schematicExtension);
     }
 
     /** Adds a schematic to the list with the option to import tags. */
@@ -435,7 +428,6 @@ public class Schematics implements Loadable{
                 for(int cy = y; cy <= y2; cy++){
                     Building linked = world.build(cx, cy);
                     if(linked != null && (!linked.isDiscovered(team) || !linked.wasVisible)) continue;
-
                     Block realBlock = linked == null ? null : linked instanceof ConstructBuild cons ? cons.current : linked.block;
 
                     if(linked != null && realBlock != null && (realBlock.isVisible() || realBlock instanceof CoreBlock)){
@@ -469,7 +461,7 @@ public class Schematics implements Loadable{
                     Tile tile = world.tile(cx, cy);
                     if(tile == null) continue;
                     Floor floor = tile.floor();
-                    if(floor != null){ //i dont think this check is necessary
+                    if(floor != null){ //I don't think this check is necessary
                         //config is null, can we copy the tile data somehow?
                         tiles.add(new Stile(floor, cx + offsetX, cy + offsetY, null, (byte)0));
                     }

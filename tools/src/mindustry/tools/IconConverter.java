@@ -26,7 +26,7 @@ public class IconConverter{
         2. Drag the SVG in
         3. Click on your new fontello icon to select it. If selected the icon circle should show a red outline
         4. Export the config and font file ("Download webfont" button), replace the old config
-        5. Intall FontForge if you havent done it already
+        5. Intall FontForge if you haven't done it already
         6. Take the font (.ttf) from the zip, open it in FontForge, and merge it into font.woff (Element -> Merge fonts) inside core/assets/fonts/. You will be prompted whether you want to keep the existing kerning, usually select Yes
         7. Optionally, go view -> go to (the 0x unicode index, or search by name) to check if the icon has been added
         8. Go to file -> generate fonts, uncheck font validation, click generate and replace the old font.woff. Saving the sfd file is not necessary

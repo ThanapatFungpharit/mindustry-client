@@ -262,7 +262,7 @@ class ClientLogic {
                     .replace("\\\\;", ";") // Replace \\; with ;
             Log.debug("Input part: '$it' ('$clean')")
             val res = ChatFragment.handleClientCommand(clean, false)
-            if (res.type == CommandHandler.ResponseType.noCommand) out.append(clean) // If the command doesn't exist we pass the text through to the output, otherwise we don't pass it to the output. this is kind of hacky but i don't care.
+            if (res.type == CommandHandler.ResponseType.noCommand) out.append(clean) // If the command doesn't exist we pass the text through to the output, otherwise we don't pass it to the output. this is kind of hacky but I don't care.
         }
         Log.debug("Sent message: $out")
         if (out.isNotBlank()) Call.sendChatMessage(out.toString())

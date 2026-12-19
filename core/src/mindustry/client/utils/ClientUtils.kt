@@ -240,7 +240,7 @@ fun <T> next(event: Class<T>, repetitions: Int = 1, lambda: (T) -> Unit) {
     var id = -1
     id = Events.onid(event) {
         lambda(it)
-        if (i++ >= repetitions) Events.remove(event, id) // FINISHME: Is there an off by one here? Im too tired for this right now
+        if (i++ >= repetitions) Events.remove(event, id) // FINISHME: Is there an off by one here? I'm too tired for this right now
     }
 }
 

@@ -561,7 +561,7 @@ fun setupCommands() {
             Core.settings.remove("weaveEndInterval")
             player.sendMessage(Core.bundle.format("client.command.phasei.success", interval))
         } catch (e : Exception){
-            player.sendMessage(Core.bundle.format("client.command.phasei.err"))
+            player.sendMessage(Core.bundle.format("client.command.phasei.error"))
         }
    }
 
@@ -765,7 +765,7 @@ fun setupCommands() {
             else player.sendMessage(Core.bundle.format("client.command.unmute.byid", match.second))
             mutedPlayers.remove(match)
         }
-        else player.sendMessage(Core.bundle.get("client.command.mute.notmuted"))
+        else player.sendMessage(Core.bundle.get("client.command.unmute.notmuted"))
     }
 
     register("clearmutes", Core.bundle.get("client.command.clearmutes.description")) { _, player ->

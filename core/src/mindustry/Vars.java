@@ -72,7 +72,7 @@ public class Vars implements Loadable{
     /** IO buffer size. */
     public static final int bufferSize = 8192;
     /** global charset, since Android doesn't support the Charsets class */
-    public static final Charset charset = Charset.forName("UTF-8");
+    public static final Charset charset = StandardCharsets.UTF_8;
     /** main application name, capitalized */
     public static final String appName = "Mindustry";
     /** Github API URL. */
@@ -93,13 +93,13 @@ public class Vars implements Loadable{
     public static final String[] modJsonURLs = {"https://raw.githubusercontent.com/Anuken/MindustryMods/master/mods.json", "https://cdn.jsdelivr.net/gh/anuken/mindustrymods/mods.json"};
     /** URLs to the JSON file containing players banned from Steam. */
     public static final String[] steamBansURLs = {"https://raw.githubusercontent.com/Anuken/MindustrySteamBans/master/data.json", "https://cdn.jsdelivr.net/gh/anuken/mindustrysteambans/data.json"};
-    /** URL of the github issue report template. */
+    /** URL of the GitHub issue report template. */
     public static final String reportIssueURL = "https://github.com/Anuken/Mindustry/issues/new?labels=bug&template=bug_report.md";
     /** list of built-in servers.*/
     public static final Seq<ServerGroup> defaultServers = Seq.with();
     /** cached server list - only used if defaultServers have not been fetched */
     public static final Seq<ServerGroup> cachedServers = Seq.with();
-    /** maximum openGL errors logged */
+    /** maximum OpenGL errors logged */
     public static final int maxGlErrors = 100;
     /** maximum size of any block, do not change unless you know what you're doing */
     public static final int maxBlockSize = 16;
@@ -113,7 +113,7 @@ public class Vars implements Loadable{
     public static final int maxPingTextLength = 40;
     /** max player name length in bytes */
     public static final int maxNameLength = 40;
-    /** displayed item size when ingame. */
+    /** displayed item size when in-game. */
     public static final float itemSize = 5f;
     /** units outside this bound will die instantly */
     public static final float finalWorldBounds = 250;
@@ -223,7 +223,7 @@ public class Vars implements Loadable{
     public static boolean debugDrawAvoidance = false;
     /** Whether the on-disk server file cache has been loaded. */
     public static boolean loadedServerCache = false;
-    /** Whether the server list has been fetched from Github. */
+    /** Whether the server list has been fetched from GitHub. */
     public static boolean fetchedServers = false;
     /** application data directory, equivalent to {@link Settings#getDataDirectory()} */
     public static Fi dataDirectory;
@@ -323,14 +323,14 @@ public class Vars implements Loadable{
             for(int i = 0; i < len; i++){
                 String code = stra[i];
                 if(code.contains("_")){
-                    locales[i] = new Locale(code.split("_")[0], code.split("_")[1]);
+                    locales[i] = Locale.of(code.split("_")[0], code.split("_")[1]);
                 }else{
-                    locales[i] = new Locale(code);
+                    locales[i] = Locale.of(code);
                 }
             }
 
             Arrays.sort(locales, 0, len, Structs.comparing(LanguageDialog::getDisplayName, String.CASE_INSENSITIVE_ORDER));
-            locales[len] = new Locale("router");
+            locales[len] = Locale.of("router");
         }
 
         CacheLayer.init();
@@ -391,9 +391,9 @@ public class Vars implements Loadable{
 
         modDirectory.mkdirs();
 
-        Events.on(ContentInitEvent.class, e -> {
-            emptyTile = new Tile(Short.MAX_VALUE - 20, Short.MAX_VALUE - 20);
-        });
+        Events.on(ContentInitEvent.class, _ ->
+                emptyTile = new Tile(Short.MAX_VALUE - 20, Short.MAX_VALUE - 20)
+        );
 
         assetCache.load();
         mods.load();
@@ -430,14 +430,16 @@ public class Vars implements Loadable{
         String[] tags = {"[green][D][]", "[royal][I][]", "[yellow][W][]", "[scarlet][E][]", ""};
         String[] stags = {"&lc&fb[D]", "&lb&fb[I]", "&ly&fb[W]", "&lr&fb[E]", ""};
 
-        Seq<String>[] logBuffer = new Seq[]{new Seq<>()};
+        Seq<String> logBuffer = new Seq<>();
+
         Log.logger = (level, text) -> {
             String rawText = Log.format(stags[level.ordinal()] + "&fr " + text);
             System.out.println(rawText);
             String result = tags[level.ordinal()] + " " + text;
+
             synchronized(logBuffer){
-                if(logBuffer[0] != null && !headless && (ui == null || ui.consolefrag == null)){
-                    logBuffer[0].add(result);
+                if(!headless && (ui == null || ui.consolefrag == null)){
+                    logBuffer.add(result);
                 }else if(!headless){
                     if(!OS.isWindows){
                         for(String code : ColorCodes.values){
@@ -450,10 +452,10 @@ public class Vars implements Loadable{
             }
         };
 
-        Events.on(ClientLoadEvent.class, e -> {
+        Events.on(ClientLoadEvent.class, _ -> {
             synchronized(logBuffer){
-                logBuffer[0].each(ui.consolefrag::addMessage);
-                logBuffer[0] = null;
+                logBuffer.each(ui.consolefrag::addMessage);
+                logBuffer.clear();
             }
         });
 
@@ -475,24 +477,20 @@ public class Vars implements Loadable{
             file.parent().mkdirs();
         }
 
-        try{
-            Writer writer = file.writer(false);
-            LogHandler log = Log.logger;
-            Log.logger = (level, text) -> {
-                log.log(level, text);
+        Writer writer = file.writer(false);
+        LogHandler log = Log.logger;
 
-                try{
-                    writer.write("[" + Character.toUpperCase(level.name().charAt(0)) + "] " + Log.removeColors(text) + "\n");
-                    writer.flush();
-                }catch(IOException e){
-                    e.printStackTrace();
-                    //ignore it
-                }
-            };
-        }catch(Exception e){
-            //handle log file not being found
-            Log.err(e);
-        }
+        Log.logger = (level, text) -> {
+            log.log(level, text);
+
+            try {
+                writer.write("[" + Character.toUpperCase(level.name().charAt(0)) + "] "
+                        + Log.removeColors(text) + "\n");
+                writer.flush();
+            } catch (IOException e) {
+                Log.err(e);
+            }
+        };
 
         loadedFileLogger = true;
     }
@@ -553,9 +551,9 @@ public class Vars implements Loadable{
                 Locale lastLocale;
                 if(loc.contains("_")){
                     String[] split = loc.split("_");
-                    lastLocale = new Locale(split[0], split[1]);
+                    lastLocale = Locale.of(split[0], split[1]);
                 }else{
-                    lastLocale = new Locale(loc);
+                    lastLocale = Locale.of(loc);
                 }
 
                 locale = lastLocale;
@@ -585,7 +583,7 @@ public class Vars implements Loadable{
             }
 
             if(OS.hasProp("untranslated")){ // When -Duntranslated is passed, logs all missing and extra keys in the current bundle on startup
-                Events.on(ClientLoadEvent.class, event -> {
+                Events.on(ClientLoadEvent.class, _ -> {
                     I18NBundle parent = bundle;
                     while(parent.getParent() != null) parent = parent.getParent();
 
@@ -605,7 +603,7 @@ public class Vars implements Loadable{
             }
 
             if(OS.hasProp("extrabundles")){ // When -Dextrabundles is passed, logs all extra keys for all bundles
-                Events.on(ClientLoadEvent.class, event -> {
+                Events.on(ClientLoadEvent.class, _ -> {
                     I18NBundle parent = bundle;
                     while(parent.getParent() != null) parent = parent.getParent();
 

@@ -10,8 +10,8 @@ import mindustry.gen.*;
 public class AttackIndicators{
     private static final float duration = 15f * 60f;
 
-    private LongSeq indicators = new LongSeq(false, 16);
-    private IntIntMap posToIndex = new IntIntMap();
+    private final LongSeq indicators = new LongSeq(false, 16);
+    private final IntIntMap posToIndex = new IntIntMap();
 
     public LongSeq list(){
         return indicators;
@@ -59,7 +59,7 @@ public class AttackIndicators{
     }
 
     @Struct
-    class IndicatorStruct{
+    static class IndicatorStruct{
         int pos;
         float time;
     }

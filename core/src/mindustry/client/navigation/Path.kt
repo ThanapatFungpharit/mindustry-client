@@ -14,7 +14,7 @@ import kotlin.math.*
 /** A way of representing a path */
 abstract class Path {
     companion object {
-        @JvmField val waypoint = PositionWaypoint() // Use this for paths that require one point, dont allocate more than we need to
+        @JvmField val waypoint = PositionWaypoint() // Use this for paths that require one point, don't allocate more than we need to
         @JvmField val v1 = Vec2() // Temporary vectors
         @JvmField val v2 = Vec2()
         @JvmField val waypoints = WaypointPath<PositionWaypoint>() // FINISHME: Use this in all paths

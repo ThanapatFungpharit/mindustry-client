@@ -97,7 +97,7 @@ fun isMalicious(proc:LogicBlock.LogicBuild):LogicDetectionLevel {
 		((code has Flammable &&
 		code has Crawler) || code has LookupInstruction) && //References to a flammable and crawler, or lookup
 		code has ForceShootInstruction //Tells the unit to shoot itself, for crawler this means die
-	) return if(code has ControlFlowInstruction) LogicDetectionLevel.Sus else LogicDetectionLevel.Malicious // if theres control flow instructions, then sus, otherwise malicious
+	) return if(code has ControlFlowInstruction) LogicDetectionLevel.Sus else LogicDetectionLevel.Malicious // if there's control flow instructions, then sus, otherwise malicious
 
 	//Detect crawler suicide malware
 	if(

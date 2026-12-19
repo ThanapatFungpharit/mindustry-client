@@ -19,6 +19,7 @@ import mindustry.maps.filters.*;
 import mindustry.service.*;
 import mindustry.world.*;
 import mindustry.world.blocks.storage.*;
+import org.jetbrains.annotations.NotNull;
 
 import java.io.*;
 
@@ -34,9 +35,9 @@ public class Maps{
     };
 
     /** List of all built-in maps. Filenames only. */
-    private static String[] defaultMapNames = {"maze", "fortress", "labyrinth", "islands", "tendrils", "caldera", "wasteland", "shattered", "fork", "triad", "mudFlats", "moltenLake", "archipelago", "debrisField", "domain", "veins", "glacier", "passage"};
+    private static final String[] defaultMapNames = {"maze", "fortress", "labyrinth", "islands", "tendrils", "caldera", "wasteland", "shattered", "fork", "triad", "mudFlats", "moltenLake", "archipelago", "debrisField", "domain", "veins", "glacier", "passage", "canyon"};
     /** Maps tagged as PvP */
-    private static String[] pvpMaps = {"veins", "glacier", "passage"};
+    private static final String[] pvpMaps = {"veins", "glacier", "passage"};
     /** If true, the defaultMapNames are prefixed with default/ */
     private static boolean useDefaultFolder = true;
 
@@ -401,14 +402,7 @@ public class Maps{
         Core.app.post(() -> maps.sort());
     }
 
-    private static class MapPreviewData {
-        final Map map;
-        final TextureLoader.TextureLoaderInfo info;
-
-        MapPreviewData(Map map, TextureLoader.TextureLoaderInfo info) {
-            this.map = map;
-            this.info = info;
-        }
+    private record MapPreviewData(Map map, TextureLoader.TextureLoaderInfo info) {
     }
 
     private final BackgroundTask<MapPreviewData> previewLoaderTask = new BackgroundTask<>() {
@@ -521,6 +515,11 @@ public class Maps{
         String name = Strings.sanitizeFilename(unsanitizedName);
         if(name.isEmpty()) name = "blank";
 
+        return getFi(name, customMapDirectory, mapExtension);
+    }
+
+    @NotNull
+    public static Fi getFi(String name, Fi customMapDirectory, String mapExtension) {
         Fi result = null;
         int index = 0;
 

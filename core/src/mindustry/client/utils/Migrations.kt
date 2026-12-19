@@ -109,7 +109,7 @@ class Migrations {
         // Many keybinds were split into multiple bindings
         // Update the new bindings based on the user's value of the old binding
         if (prevMigration > 1) {
-            //this is really terrible but i cant be bothered to open arc again and it works
+            //this is really terrible but I can't be bothered to open arc again and it works
             settings.get("keybind-default-keyboard-ping-key", null)?.let {
                 Binding.pingText.save()
                 Binding.pingClear.save()
