@@ -3,6 +3,7 @@ package mindustry.client.scheme.tools.admins;
 import arc.math.geom.Geometry;
 import arc.math.geom.Position;
 import arc.struct.Seq;
+import arc.util.Log;
 import mindustry.Vars;
 import mindustry.content.Blocks;
 import mindustry.entities.units.BuildPlan;
@@ -38,7 +39,7 @@ public class Internal implements AdminsTools {
             Call.setRules(Vars.state.rules);
             return true;
         } catch(Exception e){
-            e.printStackTrace();
+            Log.err(e);
             return false;
         }
     }
@@ -51,7 +52,7 @@ public class Internal implements AdminsTools {
             Call.setRules(Vars.state.rules);
             return true;
         } catch (Exception e) {
-            e.printStackTrace();
+            Log.err(e);
             return false;
         }
     }
@@ -66,7 +67,7 @@ public class Internal implements AdminsTools {
             Call.setRules(Vars.state.rules);
             return true;
         } catch (Exception e) {
-            e.printStackTrace();
+            Log.err(e);
             return false;
         }
     }
@@ -81,7 +82,7 @@ public class Internal implements AdminsTools {
             Call.setRules(Vars.state.rules);
             return true;
         } catch (Exception e) {
-            e.printStackTrace();
+            Log.err(e);
             return false;
         }
     }
@@ -94,7 +95,7 @@ public class Internal implements AdminsTools {
             Call.setRules(Vars.state.rules);
             return true;
         } catch (Exception e) {
-            e.printStackTrace();
+            Log.err(e);
             return false;
         }
     }

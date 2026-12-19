@@ -345,7 +345,7 @@ public class SchematicBrowserDialog extends BaseDialog {
             p.margin(10f);
             p.table(Tex.button, t -> {
                 TextButton.TextButtonStyle style = Styles.flatt;
-                t.defaults().size(280f, 60f).left();
+                t.defaults().size(Math.min(280f, ClientTheme.availableWidth(80f)), 60f).left();
                 if(steam && !s.hasSteamID()){
                     t.button("@workshop.share", Icon.book, style,
                             () -> platform.publish(s)).marginLeft(12f);
@@ -805,10 +805,10 @@ public class SchematicBrowserDialog extends BaseDialog {
             linkInput.setMessageText("author/repository");
             linkInput.setValidator( l -> !l.isEmpty());
             dialog.addCloseListener();
-            dialog.cont.add(linkInput).width(400f);
+            dialog.cont.add(linkInput).width(Math.min(400f, ClientTheme.availableWidth(60f)));
             dialog.cont.row();
             dialog.cont.table(t -> {
-                t.defaults().width(194f).pad(3f);
+                t.defaults().width(Math.min(194f, ClientTheme.availableWidth(60f) / 2 - 6f)).pad(3f);
                 t.button("@close", dialog::hide);
                 t.button("@client.schematic.browser.add", () -> {
                     String text = pattern.matcher(linkInput.getText().toLowerCase()).replaceAll("");

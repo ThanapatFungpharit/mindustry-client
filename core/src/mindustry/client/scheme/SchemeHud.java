@@ -1,8 +1,6 @@
 package mindustry.client.scheme;
 
-import arc.*;
 import arc.func.*;
-import arc.graphics.*;
 import arc.math.geom.*;
 import arc.scene.*;
 import arc.scene.style.*;
@@ -14,10 +12,8 @@ import arc.util.*;
 import mindustry.client.scheme.tools.*;
 import mindustry.client.scheme.tools.BuildingTools.*;
 import mindustry.client.scheme.ui.*;
-import mindustry.game.EventType.*;
 import mindustry.gen.*;
 import mindustry.graphics.*;
-import mindustry.type.*;
 import mindustry.ui.*;
 
 import static arc.Core.*;
@@ -158,31 +154,51 @@ public class SchemeHud {
         pad.pack();
     }
 
-    private static void fillAdmin(Table pad){
+    private static void fillAdmin(Table pad) {
         pad.clearChildren();
+        int[] count = {0};
+
         partitionmb(pad, mode -> {
             mode.add(admin).tooltip("@scheme.tools");
-            setAction(mode, "blasted", "keycomb.despawn", () -> { if(!admins.isRestricted(DisabledTools.DESPAWN)) admins.despawn(); });
-            setAction(mode, "overdrive", "keycomb.teleport", () -> { if(!admins.isRestricted(DisabledTools.TELEPORT)) admins.teleport(true); });
-            setAction(mode, Icon.fileText, "keybind.scheme_rule_setter.name", () -> { if(!admins.isRestricted(DisabledTools.RULESETTER) && !admins.unusable()) rulesetter.show(); });
+            Runnable next = () -> {
+                if (++count[0] % 6 == 0) mode.row();
+            };
+            setAction(mode, "blasted", "keycomb.despawn",
+                    () -> { if (!admins.isRestricted(DisabledTools.DESPAWN)) admins.despawn(); });
+            next.run();
+            setAction(mode, "overdrive", "keycomb.teleport",
+                    () -> { if (!admins.isRestricted(DisabledTools.TELEPORT)) admins.teleport(true); });
+            next.run();
+            setAction(mode, Icon.fileText, "keybind.scheme_rule_setter.name",
+                    () -> { if (!admins.isRestricted(DisabledTools.RULESETTER) && !admins.unusable()) rulesetter.show(); });
+            next.run();
             setAction(mode, Icon.admin, "keybind.adminscfg.name", adminscfg::show);
-        });
-        if(admin.fliped){
-            pad.row();
-            partitionmb(pad, mode -> {
-                setAction(mode, Icon.effect, "keybind.place_core.name", () -> { if(!admins.isRestricted(DisabledTools.CORE)) admins.placeCore(); });
-                setAction(mode, "boss", "keybind.manage_team.name", () -> { if(!admins.isRestricted(DisabledTools.TEAM)) admins.manageTeam(); });
+            next.run();
+
+            if (admin.fliped) {
+                setAction(mode, Icon.effect, "keybind.place_core.name",
+                        () -> { if (!admins.isRestricted(DisabledTools.CORE)) admins.placeCore(); });
+                next.run();
+                setAction(mode, "boss", "keybind.manage_team.name",
+                        () -> { if (!admins.isRestricted(DisabledTools.TEAM)) admins.manageTeam(); });
+                next.run();
                 setAction(mode, Icon.logic, "keybind.toggle_ai.name", ai::select);
+                next.run();
                 setAction(mode, Icon.image, "keybind.rendercfg.name", rendercfg::show);
-            });
-            pad.row();
-            partitionmb(pad, mode -> {
-                setAction(mode, Icon.units, "keybind.manage_unit.name", () -> { if(!admins.isRestricted(DisabledTools.SPAWN)) admins.manageUnit(); });
-                setAction(mode, Icon.add, "keycomb.spawn_unit", () -> { if(!admins.isRestricted(DisabledTools.SPAWN)) admins.spawnUnits(); });
-                setAction(mode, "corroded", "keybind.manage_effect.name", () -> { if(!admins.isRestricted(DisabledTools.EFFECT)) admins.manageEffect(); });
-                setAction(mode, Icon.production, "keybind.manage_item.name", () -> { if(!admins.isRestricted(DisabledTools.ITEM)) admins.manageItem(); });
-            });
-        }
+                next.run();
+                setAction(mode, Icon.units, "keybind.manage_unit.name",
+                        () -> { if (!admins.isRestricted(DisabledTools.SPAWN)) admins.manageUnit(); });
+                next.run();
+                setAction(mode, Icon.add, "keycomb.spawn_unit",
+                        () -> { if (!admins.isRestricted(DisabledTools.SPAWN)) admins.spawnUnits(); });
+                next.run();
+                setAction(mode, "corroded", "keybind.manage_effect.name",
+                        () -> { if (!admins.isRestricted(DisabledTools.EFFECT)) admins.manageEffect(); });
+                next.run();
+                setAction(mode, Icon.production, "keybind.manage_item.name",
+                        () -> { if (!admins.isRestricted(DisabledTools.ITEM)) admins.manageItem(); });
+            }
+        });
         pad.pack();
     }
 
@@ -229,9 +245,4 @@ public class SchemeHud {
         Drawable drawable = icon instanceof String name ? atlas.drawable("status-" + name) : (Drawable)icon;
         table.button(drawable, style, 32f, listener).tooltip(bundle.get(tooltipKey));
     }
-
-
-
-
-
 }

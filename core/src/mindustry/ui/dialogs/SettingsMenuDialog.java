@@ -58,6 +58,9 @@ public class SettingsMenuDialog extends BaseDialog{
 
     private Table prefs;
     private Table menu;
+    /** Client related: content area next to the menu on wide screens. */
+    private Table detail = new Table();
+    private int selected = 0;
     private BaseDialog dataDialog;
     private BaseDialog planetDataDialog;
     private Planet planet = Planets.serpulo;
@@ -87,6 +90,7 @@ public class SettingsMenuDialog extends BaseDialog{
                 client.rebuild();
                 moderation.rebuild();
                 updateScrollFocus();
+                back(); // Client related: switches between the split and stacked layouts
                 lastRebuildSize[0] = Core.graphics.getWidth();
                 lastRebuildSize[1] = Core.graphics.getHeight();
             }
@@ -364,31 +368,40 @@ public class SettingsMenuDialog extends BaseDialog{
     void rebuildMenu(){
         menu.clearChildren();
 
-        TextButtonStyle style = Styles.flatt;
+        boolean split = split();
+        TextButtonStyle style = split ? Styles.clearTogglet : Styles.flatt;
 
         float marg = 8f, isize = iconMed;
 
-        menu.defaults().size(300f, 60f);
-        menu.button("@settings.game", Icon.settings, style, isize, () -> visible(0)).marginLeft(marg).row();
-        menu.button("@settings.graphics", Icon.image, style, isize, () -> visible(1)).marginLeft(marg).row();
-        menu.button("@settings.sound", Icon.filters, style, isize, () -> visible(2)).marginLeft(marg).row();
-        menu.button("@settings.dev", Icon.fileCode, style, isize, () -> visible(3)).marginLeft(marg).row();
-        menu.button("@settings.client", Icon.wrench, style, isize, () -> visible(4)).marginLeft(marg).row();
-        menu.button("@settings.language", Icon.chat, style, isize, ui.language::show).marginLeft(marg).row();
+        menu.defaults().size(split ? 250f : 300f, split ? 52f : 60f);
+        Cons2<Integer, Cell<TextButton>> mark = (idx, cell) -> {
+            if(split) cell.get().setChecked(idx == selected);
+        };
+
+        mark.get(0, menu.button("@settings.game", Icon.settings, style, isize, () -> visible(0)).marginLeft(marg)); menu.row();
+        mark.get(1, menu.button("@settings.graphics", Icon.image, style, isize, () -> visible(1)).marginLeft(marg)); menu.row();
+        mark.get(2, menu.button("@settings.sound", Icon.filters, style, isize, () -> visible(2)).marginLeft(marg)); menu.row();
+        mark.get(3, menu.button("@settings.dev", Icon.fileCode, style, isize, () -> visible(3)).marginLeft(marg)); menu.row();
+        mark.get(4, menu.button("@settings.client", Icon.wrench, style, isize, () -> visible(4)).marginLeft(marg)); menu.row();
+        // These open their own dialog, so they never stay selected
+        menu.button("@settings.language", Icon.chat, style, isize, ui.language::show).marginLeft(marg).update(b -> b.setChecked(false)).row();
         if(!mobile || Core.settings.getBool("keyboard")){
-            menu.button("@settings.controls", Icon.move, style, isize, ui.controls::show).marginLeft(marg).row();
+            menu.button("@settings.controls", Icon.move, style, isize, ui.controls::show).marginLeft(marg).update(b -> b.setChecked(false)).row();
         }
 
-        menu.button("@settings.data", Icon.save, style, isize, () -> dataDialog.show()).marginLeft(marg).row();
+        menu.button("@settings.data", Icon.save, style, isize, () -> dataDialog.show()).marginLeft(marg).update(b -> b.setChecked(false)).row();
 
         int i = 6;
         for(var cat : categories){
             int index = i;
+            Cell<TextButton> c;
             if(cat.icon == null){
-                menu.button(cat.name, style, () -> visible(index)).marginLeft(marg).row();
+                c = menu.button(cat.name, style, () -> visible(index)).marginLeft(marg);
             }else{
-                menu.button(cat.name, cat.icon, style, isize, () -> visible(index)).with(b -> ((Image)b.getChildren().get(1)).setScaling(Scaling.fit)).marginLeft(marg).row();
+                c = menu.button(cat.name, cat.icon, style, isize, () -> visible(index)).with(b -> ((Image)b.getChildren().get(1)).setScaling(Scaling.fit)).marginLeft(marg);
             }
+            mark.get(index, c);
+            c.row();
             i++;
         }
     }
@@ -407,6 +420,7 @@ public class SettingsMenuDialog extends BaseDialog{
         client.sliderPref("incineratorsounddistance", 3, 0, 101, s -> s == 101 ? "Always" : s == 0 ? "Never" : Integer.toString(s));
         client.sliderPref("slagwarningdistance", 10, 0, 101, s -> s == 101 ? "Always" : s == 0 ? "Never" : Integer.toString(s));
         client.sliderPref("slagsounddistance", 5, 0, 101, s -> s == 101 ? "Always" : s == 0 ? "Never" : Integer.toString(s));
+        client.checkPref("clientmodernui", true); // Client related: flat modern theme, applies on restart
         client.checkPref("breakwarnings", true); // Warnings for removal of certain sandbox stuff (mostly sources)
         client.checkPref("powersplitwarnings", true); // FINISHME: Add a minimum building requirement and a setting for it
         client.checkPref("viruswarnings", true, b -> LExecutor.virusWarnings = b);
@@ -886,13 +900,45 @@ public class SettingsMenuDialog extends BaseDialog{
         settings.load();
     }
 
+    /** Client related: wide screens show the menu beside the selected page instead of replacing it. */
+    private boolean split(){
+        return ClientTheme.enabled() && Core.graphics.getWidth() / Scl.scl(1f) >= 900f;
+    }
+
     private void back(){
         rebuildMenu();
         prefs.clearChildren();
-        prefs.add(menu);
+        prefs.center().top();
+        if(split()){
+            showSplit();
+        }else{
+            prefs.add(menu);
+        }
+    }
+
+    private void showSplit(){
+        Seq<Table> tables = Seq.with(game, graphics, sound, dev, client, moderation);
+        categories.each(c -> tables.add(c.table));
+        selected = Mathf.clamp(selected, 0, tables.size - 1);
+
+        detail.clearChildren();
+        detail.top().left();
+        detail.add(tables.get(selected)).top().left().growX();
+
+        prefs.clearChildren();
+        prefs.center().top(); // Both columns have a fixed width, so the menu does not shift between pages
+        prefs.add(menu).top().left().padRight(16f);
+        prefs.add(detail).top().left().width(Math.max(300f, Math.min(620f, ClientTheme.availableWidth(380f))));
     }
 
     public void visible(int index){
+        if(split()){
+            selected = index;
+            rebuildMenu();
+            showSplit();
+            return;
+        }
+
         prefs.clearChildren();
 
         Seq<Table> tables = Seq.with(game, graphics, sound, dev, client, moderation);

@@ -19,7 +19,6 @@ import mindustry.entities.units.BuildPlan;
 import mindustry.game.EventType.*;
 import mindustry.gen.Building;
 import mindustry.gen.Call;
-import mindustry.input.InputHandler;
 import mindustry.input.Placement;
 import mindustry.input.Placement.NormalizeResult;
 import mindustry.type.Item;
@@ -30,7 +29,6 @@ import mindustry.world.blocks.environment.StaticWall;
 import mindustry.world.modules.ItemModule;
 import mindustry.client.scheme.SchemeHud;
 
-import static arc.Core.*;
 import static mindustry.Vars.*;
 import static mindustry.client.scheme.SchemeVars.*;
 

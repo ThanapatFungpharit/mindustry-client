@@ -52,7 +52,9 @@ object Client {
         AutoTransfer.init()
         OverloadAlarm.init()
         DeathRecall.init()
+        FindMarker.init()
         CoreRates.init()
+        Seer.init()
         CombatOverlays.init()
         mindustry.client.autodrill.AutoDrill.init()
         mindustry.client.scheme.SchemeVars.init()
@@ -109,6 +111,7 @@ object Client {
         autoTransfer.draw()
         OverloadAlarm.draw()
         DeathRecall.draw()
+        FindMarker.draw()
         mindustry.client.autodrill.AutoDrill.draw()
         mindustry.client.multiclient.MultiClient.draw()
 

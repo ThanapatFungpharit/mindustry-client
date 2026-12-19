@@ -132,9 +132,12 @@ public class UI implements ApplicationListener, Loadable{
         Icon.load();
         Styles.load();
         Tex.loadStyles();
+        ClientTheme.apply(); // Client related: flat modern theme, restyles the shared styles in place
         Fonts.loadContentIcons();
 
-        Dialog.setShowAction(() -> sequence(alpha(0f), fadeIn(0.1f)));
+        Dialog.setShowAction(() -> ClientTheme.enabled() ?
+            sequence(alpha(0f), scaleTo(0.95f, 0.95f), parallel(fadeIn(0.16f, Interp.fade), scaleTo(1f, 1f, 0.22f, Interp.pow3Out))) : // Client related: zoom in
+            sequence(alpha(0f), fadeIn(0.1f)));
         Dialog.setHideAction(() -> sequence(fadeOut(0.1f)));
 
         Tooltips.getInstance().animations = false;

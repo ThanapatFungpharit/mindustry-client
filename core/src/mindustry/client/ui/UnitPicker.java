@@ -3,6 +3,7 @@ package mindustry.client.ui;
 import arc.*;
 import arc.input.*;
 import arc.scene.ui.*;
+import arc.scene.ui.layout.*;
 import arc.struct.*;
 import arc.util.*;
 import mindustry.ai.types.*;
@@ -14,12 +15,14 @@ import mindustry.entities.*;
 import mindustry.game.*;
 import mindustry.gen.*;
 import mindustry.type.*;
+import mindustry.ui.*;
 import mindustry.ui.dialogs.*;
 
 import static mindustry.Vars.*;
 
 // FINISHME: Refactor the event stuff, its horrible
 public class UnitPicker extends BaseDialog {
+    private static final int maxResults = 10;
     public UnitType type;
     Seq<UnitType> sorted = content.units().copy();
 
@@ -37,26 +40,30 @@ public class UnitPicker extends BaseDialog {
         buttons.clear();
         addCloseButton();
 
-        Seq<Image> imgs = new Seq<>();
-        Seq<Label> labels = new Seq<>();
-        for(int i = 0; i < 10; i++){
-            imgs.add(new Image());
-            labels.add(new Label(""));
-        }
-        TextField searchField = cont.field("", string -> {
-            sorted = sorted.sort((b) -> ClientUtils.biasedLevenshtein(string, b.localizedName));
-            for (int i = 0; i < imgs.size; i++) {
-                Image region = new Image(sorted.get(i).uiIcon);
-                imgs.get(i).setDrawable(region.getDrawable());
-                labels.get(i).setText(sorted.get(i).localizedName);
-            }
-        }).get();
-        for(int i = 0; i < 10; i++){
-            cont.row().add(imgs.get(i)).size(64);
-            cont.add(labels.get(i));
-        }
+        Table results = new Table();
+        TextField searchField = UiPartsKt.searchBar(cont, text -> {
+            sorted.sort(b -> ClientUtils.biasedLevenshtein(text, b.localizedName));
+            rebuildResults(results);
+            return kotlin.Unit.INSTANCE;
+        });
+        rebuildResults(results);
+        cont.pane(results).grow().maxWidth(UiPartsKt.CONTENT_WIDTH).scrollX(false);
 
         Core.app.post(searchField::requestKeyboard);
+    }
+
+    /** Lists the best matches; the first one is what enter picks. */
+    private void rebuildResults(Table results){
+        results.clear();
+        results.top();
+        for(int i = 0; i < Math.min(maxResults, sorted.size); i++){
+            UnitType unit = sorted.get(i);
+            results.button(b -> {
+                b.left().margin(6f, 12f, 6f, 12f);
+                b.image(unit.uiIcon).size(iconLarge).scaling(Scaling.fit).padRight(12f);
+                b.add(unit.localizedName).growX().left();
+            }, Styles.grayt, () -> pickUnit(unit)).growX().pad(3f).row();
+        }
     }
 
     /** Called whenever a new unit is added. */

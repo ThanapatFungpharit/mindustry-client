@@ -4,7 +4,6 @@ import arc.*;
 import arc.util.*;
 import mindustry.client.scheme.tools.*;
 import mindustry.client.scheme.tools.admins.*;
-import mindustry.client.scheme.ui.*;
 import mindustry.client.scheme.ui.dialogs.*;
 import mindustry.game.*;
 import mindustry.type.*;

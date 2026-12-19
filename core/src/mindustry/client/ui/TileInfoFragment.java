@@ -11,7 +11,6 @@ import mindustry.core.*;
 import mindustry.gen.*;
 import mindustry.world.*;
 
-import java.util.concurrent.atomic.*;
 
 public class TileInfoFragment extends Table {
     public static int[] lastPos = new int[]{-1};
@@ -51,7 +50,7 @@ public class TileInfoFragment extends Table {
 
             builder.setLength(0);
             for (var item : logs) builder.append(item.toShortString()).append(" (").append(UI.formatMinutesFromMillis(Time.timeSinceMillis(item.getTime().toEpochMilli()))).append(")\n");
-            if (pending && logs.size() < displayLogs) builder.append("[accent]Server Logs Pending[]\n"); // Append if the logs aren't already full since these are always older than client logs FINISHME: Bundle
+            if (pending && logs.size() < displayLogs) builder.append(Core.bundle.get("client.tilelogs.pending")).append("\n"); // Append if the logs aren't already full since these are always older than client logs
             label.setText(builder.length() == 0 ? "" : builder.substring(0, builder.length() - 1)); // This is awful
         });
     }

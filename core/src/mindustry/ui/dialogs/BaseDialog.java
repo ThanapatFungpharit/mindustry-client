@@ -4,6 +4,7 @@ import arc.*;
 import arc.graphics.*;
 import arc.scene.ui.*;
 import arc.util.*;
+import mindustry.client.ui.*;
 import mindustry.core.GameState.*;
 import mindustry.game.EventType.*;
 import mindustry.gen.*;
@@ -22,7 +23,7 @@ public class BaseDialog extends Dialog{
         setFillParent(true);
         this.title.setAlignment(Align.center);
         titleTable.row();
-        titleImage = titleTable.image(Tex.whiteui, Pal.accent).growX().height(3f).pad(4f).get();
+        titleImage = titleTable.image(Tex.whiteui, Pal.accent).growX().height(ClientTheme.enabled() ? 2f : 3f).pad(ClientTheme.enabled() ? 8f : 4f).get(); // Client related: slimmer accent rule
 
         hidden(() -> {
             if(shouldPause && state.isGame() && !net.active() && !wasPaused){

@@ -10,7 +10,7 @@ import mindustry.ui.*;
 
 public class StupidMarkupParser {
     private static final LabelStyle headingStyle = new LabelStyle(Fonts.def, Pal.accent);
-    private static final Seq<Color> listColors = Seq.with(Color.gray, Color.lightGray);
+    private static final LabelStyle itemStyle = new LabelStyle(Fonts.def, Color.lightGray);
 
     public static Table format(String input) {
         // remove block comments
@@ -29,18 +29,12 @@ public class StupidMarkupParser {
             }
 
             if (line.startsWith(" * ")) {
-                Color s = listColors.first();
-                if (elements.any() && listColors.contains(elements.peek().getStyle().fontColor)) {
-                    int index = (listColors.indexOf(elements.peek().getStyle().fontColor) + 1) % listColors.size;
-                    s = listColors.get(index);
-                }
-                line = line.replace(" * ", "");
-                Label label = new Label(line, new LabelStyle(Fonts.def, s));
+                Label label = new Label("• " + line.substring(3), itemStyle);
                 elements.add(label);
             }
         }
         Table table = new Table().margin(10);
-        elements.each(e -> table.add(e).left().growX().wrap().getTable().row());
+        elements.each(e -> table.add(e).left().growX().wrap().padBottom(4f).getTable().row());
         return table;
     }
 }

@@ -44,6 +44,16 @@ public class MenuFragment{
 
         parent.fill((x, y, w, h) -> renderer.render());
 
+        if(ClientTheme.enabled()){ // Client related: dark gradient behind the menu
+            parent.fill((x, y, w, h) -> {
+                float c0 = Tmp.c1.set(0.04f, 0.05f, 0.08f, 0.85f).toFloatBits(), c1 = Tmp.c2.set(0.04f, 0.05f, 0.08f, 0f).toFloatBits();
+                float gw = Math.min(w * 0.6f, Scl.scl(900f));
+                Draw.color();
+                Fill.quad(x, y, c0, x + gw, y, c1, x + gw, y + h, c1, x, y + h, c0);
+                Draw.reset();
+            }).touchable = Touchable.disabled;
+        }
+
         parent.fill(c -> {
             c.pane(Styles.noBarPane, cont -> {
                 container = cont;
@@ -253,13 +263,14 @@ public class MenuFragment{
         container.clear();
         container.setSize(Core.graphics.getWidth(), Core.graphics.getHeight());
 
-        float width = 230f;
-        Drawable background = Styles.black6;
+        float width = Math.min(260f, Math.max(180f, Core.graphics.getWidth() / Scl.scl(1f) / 5f)); // Client related: scales with the window
+        Drawable background = Styles.black8;
 
+        staggerIndex = 0;
         container.left();
         container.add().width(Core.graphics.getWidth()/10f);
         container.table(background, t -> {
-            t.defaults().width(width).height(70f);
+            t.defaults().width(width).height(Core.graphics.getHeight() / Scl.scl(1f) < 600f ? 56f : 70f).pad(1f);
             t.name = "buttons";
 
             if(desktopButtons == null){
@@ -340,6 +351,8 @@ public class MenuFragment{
         submenu.actions(Actions.alpha(1f), Actions.alpha(0f, 0.2f, Interp.fade), Actions.run(() -> submenu.clearChildren()));
     }
 
+    private int staggerIndex;
+
     private void buttons(Table t, MenuButton... buttons){
         for(MenuButton b : buttons){
             if(b == null) continue;
@@ -364,6 +377,10 @@ public class MenuFragment{
                     }
                 }
             }).marginLeft(11f).get();
+            if(ClientTheme.enabled() && t != submenu){ // Client related: staggered fade in (top level only)
+                out[0].color.a = 0f;
+                out[0].actions(Actions.delay(0.04f * staggerIndex++), Actions.fadeIn(0.3f, Interp.fade));
+            }
             out[0].update(() -> out[0].setChecked(currentMenu == out[0]));
             t.row();
         }

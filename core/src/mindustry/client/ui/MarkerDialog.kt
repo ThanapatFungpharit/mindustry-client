@@ -11,98 +11,74 @@ import mindustry.gen.*
 import mindustry.ui.dialogs.*
 import kotlin.random.*
 
-object MarkerDialog : BaseDialog("Markers") {
-    val pane = Table()
-    init {
-        cont.add("Minimap Markers").center().top()
-        cont.row()
-        cont.pane(pane).width(800f).grow()
-        pane.add().width(pane.width)
-        cont.row()
-        buttons.button(Icon.add) { MarkerAddDialog().show() }.growX()
-        buttons.button("Close") { hide() }.growX()
-        addCloseListener()
-        updatePane()
+/** Lists the minimap markers and lets the player add, edit and remove them. */
+object MarkerDialog : BaseDialog("@client.markers") {
+    private val list = Table().top()
 
-        shown { updatePane() }
+    init {
+        cont.pane(list).grow().maxWidth(CONTENT_WIDTH).scrollX(false)
+        addCloseButton()
+        buttons.button("@client.markers.add", Icon.add) { edit(null) }
+        shown(::rebuild)
     }
 
-    private fun updatePane() {
-        pane.clearChildren()
+    private fun rebuild() {
+        list.clear()
+        if (Markers.isEmpty()) list.emptyState("@client.markers.empty")
 
         for (marker in Markers) {
-            val table = Table()
-            table.margin(15f)
-            table.width = pane.width
-            table.image(marker.shape).left().pad(5f)//.width(20f)
-
-            table.stack(Image(Tex.alphaBg), Image(Tex.whiteui).apply {
-                update { setColor(marker.color) }
-            }).size(50f).pad(5f).left().get().clicked {
-                ui.picker.show(marker.color) { color -> marker.color = color }
-            }
-
-            table.add(marker.name).left().pad(5f).growX().get().clicked {
-                ui.showTextInput("Name", "Name", marker.name) {
-                    if (it.isNotBlank()) {
-                        marker.name = it
-                    }
+            list.card { t ->
+                t.image(marker.shape).color(marker.color).size(32f).padRight(12f)
+                t.add(marker.name).growX().ellipsis(true)
+                t.add("(${marker.x}, ${marker.y})").color(ClientTheme.muted).pad(0f, 12f, 0f, 12f)
+                t.iconButton(Icon.edit, "@edit") { edit(marker) }
+                t.iconButton(Icon.trash, "@save.delete") {
+                    Markers.remove(marker)
+                    rebuild()
                 }
-            }
-
-            table.add().growX()
-
-            table.add("(${marker.x}, ${marker.y})").right().pad(5f).get().clicked {
-                ui.showTextInput("Coordinates", "Coordinates", "${marker.x}, ${marker.y}") {
-                    if (it.matches("\\(?\\d+, ?\\d+\\)?".toRegex())) {
-                        val matches = "\\d+".toRegex().findAll(it)
-                        marker.x = matches.first().value.toInt()
-                        marker.y = matches.last().value.toInt()
-                        updatePane()
-                    }
-                }
-            }
-
-            table.button(Icon.trash) {
-                Markers.remove(marker)
-                updatePane()
-            }.right().pad(5f)//.width(50f)
-
-            pane.row(table).growX()
+            }.row()
         }
     }
 
-    class MarkerAddDialog : BaseDialog("Add Marker") {
-        init {
-            val nameField = TextField("")
-            nameField.messageText = "Name"
-            cont.row(nameField)
+    /** Opens an editor for [marker], or for a new one if it's null. Changes are only stored when the player presses save. */
+    private fun edit(marker: Markers.Marker?) {
+        var color = marker?.color ?: Color.HSVtoRGB(Random.nextFloat() * 360, 75f, 75f)
+        val name = TextField(marker?.name ?: "").apply { setValidator { it.isNotBlank() } }
+        val x = TextField(marker?.x?.toString() ?: "").apply { setValidator(Strings::canParsePositiveInt) }
+        val y = TextField(marker?.y?.toString() ?: "").apply { setValidator(Strings::canParsePositiveInt) }
 
-            val xField = cont.field("") {}.valid(Strings::canParsePositiveInt).growX().get()
-            xField.messageText = "X"
-            val yField = cont.field("") {}.valid(Strings::canParsePositiveInt).growX().get()
-            yField.messageText = "Y"
-
-            cont.row()
-
-            var color = Color.HSVtoRGB(Random.nextFloat() * 360, 75f, 75f)
-            cont.stack(Image(Tex.alphaBg), Image(Tex.whiteui).apply {
-                update { setColor(color) }
-            }).size(50f).pad(5f).left().get().clicked {
-                ui.picker.show(color) { col -> color = col }
+        dialog(if (marker == null) "@client.markers.add" else "@client.markers.edit") {
+            cont.defaults().pad(6f).left()
+            cont.add("@client.markers.name")
+            cont.add(name).width(300f).row()
+            cont.add("@position")
+            cont.table { t ->
+                t.add("X").color(ClientTheme.muted).padRight(6f)
+                t.add(x).width(120f).padRight(12f)
+                t.add("Y").color(ClientTheme.muted).padRight(6f)
+                t.add(y).width(120f)
+            }.row()
+            cont.add("@color")
+            cont.stack(Image(Tex.alphaBg), Image(Tex.whiteui).apply { update { setColor(color) } }).size(44f).get().clicked {
+                ui.picker.show(color) { color = it.cpy() }
             }
 
-            buttons.button("Ok") {
-                if (xField.isValid && yField.isValid && nameField.text.isNotBlank()) {
-                    Markers.add(
-                        Markers.Marker(xField.text.toInt(), yField.text.toInt(), nameField.text, color, Icon.star)
-                    )
-                    updatePane()
-                    hide()
+            buttons.defaults().size(210f, 64f)
+            buttons.button("@cancel", Icon.cancel, ::hide)
+            buttons.button("@save", Icon.save) {
+                val newX = x.text.toInt()
+                val newY = y.text.toInt()
+                if (marker == null) Markers.add(Markers.Marker(newX, newY, name.text, color, Icon.star))
+                else {
+                    marker.x = newX
+                    marker.y = newY
+                    marker.name = name.text
+                    marker.color = color
                 }
-            }.growX()
-
-            buttons.button("@back", Icon.left, this::hide).growX()
-        }
+                hide()
+                rebuild()
+            }.disabled { !name.isValid || !x.isValid || !y.isValid }
+            closeOnBack()
+        }.show()
     }
 }
