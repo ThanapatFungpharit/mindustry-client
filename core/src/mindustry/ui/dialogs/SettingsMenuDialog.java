@@ -523,6 +523,10 @@ public class SettingsMenuDialog extends BaseDialog{
         client.sliderPref("autodrill-tile-max-tiles", 300, 25, 1000, 25, String::valueOf);
         client.sliderPref("autodrill-tile-min-efficiency", 50, 0, 100, 5, i -> i + "%");
         client.checkPref("autodrill-tile-power-nodes", true);
+        client.category("mindcode");
+        client.checkPref("mindcode-autocomplete", true);
+        client.checkPref("mindcode-autoopen", true);
+        client.sliderPref("mindcode-tabsize", 4, 2, 8, 1, String::valueOf);
 
         client.category("scheme");
         client.checkPref("schemetools", true);

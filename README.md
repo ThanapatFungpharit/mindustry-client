@@ -46,7 +46,7 @@ If you are a first-time contributor looking for features to implement or bugs to
 Unstable builds are generated automatically for every commit. You can see them [here](https://github.com/mindustry-antigrief/mindustry-client-v8-builds/releases).
 
 If you'd rather compile on your own, follow these instructions.
-First, make sure you have [JDK 25](https://adoptium.net/temurin/releases/?os=any&arch=any&version=25) installed. **Other JDK versions will not work.** Open a terminal in the Mindustry directory and run the following commands:
+First, make sure you have [JDK 25](https://adoptium.net/temurin/releases/?os=any&arch=any&version=25) installed. **Other JDK versions will not work.** The Mindcode compiler is a git submodule, so run `git submodule update --init --recursive` once after cloning. Open a terminal in the Mindustry directory and run the following commands:
 
 ### Windows
 

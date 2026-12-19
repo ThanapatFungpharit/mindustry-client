@@ -1,0 +1,45 @@
+apply plugin: 'java-library'
+
+def mindcodePom = file('../../mindcode/pom.xml')
+def mindcodeVersion = 'unknown'
+if(!mindcodePom.exists()) throw new GradleException("Mindcode sources are missing. Run 'git submodule update --init --recursive'.")
+if(mindcodePom.exists()){
+    def matcher = (mindcodePom.text =~ /<revision>([^<]+)<\/revision>/)
+    if(matcher.find()){
+        mindcodeVersion = matcher.group(1).trim()
+    }
+}
+
+sourceSets {
+    main {
+        java.srcDirs = ['../../mindcode/compiler/src/main/java']
+        resources.srcDirs = ['../../mindcode/compiler/src/main/resources']
+    }
+}
+
+processResources {
+    from('../../mindcode/compiler/src/main/resources-filtered') {
+        filter { String line -> line.replace('${revision}', mindcodeVersion) }
+    }
+    // Exclude the Maven processor registration from runtime jar so it doesn't leak as a javac processor
+    exclude('META-INF/services/javax.annotation.processing.Processor')
+}
+
+tasks.named('compileJava') {
+    doFirst {
+        def mimexData = file('../../mindcode/compiler/src/main/resources/mimex/data')
+        if(!mimexData.exists() || mimexData.list()?.length == 0){
+            logger.warn("WARNING: mindcode mimex-data submodule appears empty. Run 'git -C mindcode submodule update --init' for Mindcode metadata.")
+        }
+    }
+    options.compilerArgs += ['-proc:full', '-parameters']
+}
+
+dependencies {
+    implementation project(':mindcode-annotations')
+    annotationProcessor project(':mindcode-annotations')
+
+    implementation 'org.antlr:antlr4:4.13.2'
+    implementation 'org.jetbrains:annotations:26.1.0'
+    implementation 'org.jspecify:jspecify:1.0.1'
+}

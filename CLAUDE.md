@@ -8,7 +8,7 @@ null: a fork of Anuken's Mindustry (v8 branch) that adds client-side features (a
 
 ## Build / run / test
 
-Requires JDK 25+ (CI uses JDK 25). Gradle multi-project: `core`, `desktop`, `server`, `ios`, `annotations`, `tools`, `tests` (`android` only if `ANDROID_HOME`/`local.properties` sdk.dir is set).
+Requires JDK 25+ (CI uses JDK 25). Run `git submodule update --init --recursive` once after cloning: `mindcode/` is a submodule that `mindcode-bridge` compiles. Gradle multi-project: `core`, `desktop`, `server`, `ios`, `annotations`, `tools`, `tests` (`android` only if `ANDROID_HOME`/`local.properties` sdk.dir is set).
 
 - Run desktop client: `./gradlew desktop:run`
 - Build jar: `./gradlew desktop:dist` (output in `desktop/build/libs/`)
@@ -28,7 +28,7 @@ If an `Arc` checkout exists next to this repo (`../Arc`, capital A), it is used 
   - `ClientVars.java`: global client state/settings (static, Java-friendly).
   - `Commands.kt`: client chat commands registered via `register("name <args>", description) { args, player -> }`; descriptions come from `core/assets/bundles/bundle.properties` (`client.command.*`).
   - Subpackages: `antigrief/` (tile logs, Seer, moderation), `navigation/` (A* navigator, `Path` implementations for auto-build/mine/assist, run on `ClientThread`), `communication/` (transmissions + encodings), `claj/`, `ui/`, `utils/`.
-  - `autodrill/` and `scheme/` are ports of external mods (sources in the untracked `AutoDrill/`, `scheme-size-port/`, `MindustryToolMod/` directories at repo root, which are reference material, not part of the build).
+  - `autodrill/` and `scheme/` are ports of external mods; the original reference sources have been removed and the ported code is the source of truth.
 - **Vanilla-file edits** are typically marked with comments like `// Client related` or `// FINISHME:` (the project's TODO marker).
 - **Settings/UI strings**: user-facing text goes in `core/assets/bundles/bundle.properties`; settings toggles are added in `ui/dialogs/SettingsMenuDialog.java`; keybinds in `input/Binding.java`.
 - **Tests**: `tests/src/test/java` holds both Java and Kotlin tests (`client/` for client-specific: packets, TLS, signatures, encoders).

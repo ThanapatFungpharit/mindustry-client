@@ -267,6 +267,7 @@ project(":desktop"){
 
     dependencies{
         implementation project(":core")
+        runtimeOnly project(":mindcode-bridge")
         implementation arcModule("extensions:profiling")
         implementation arcModule("extensions:discord")
         implementation arcModule("natives:natives-filedialogs")
@@ -478,6 +479,7 @@ project(":server"){
 
     dependencies{
         implementation project(":core")
+        runtimeOnly project(":mindcode-bridge")
         implementation arcModule("backends:backend-headless")
         implementation 'org.jline:jline:4.0.0'
     }
@@ -488,6 +490,7 @@ project(":tests"){
 
     dependencies{
         testImplementation project(":core")
+        testImplementation project(":mindcode-bridge")
         testImplementation "org.jetbrains.kotlin:kotlin-reflect:2.3.20"
         testImplementation "org.junit.jupiter:junit-jupiter-params:5.7.1"
         testImplementation "org.junit.jupiter:junit-jupiter-api:5.7.1"
@@ -536,6 +539,7 @@ project(":tools"){
 
     dependencies{
         implementation project(":core")
+        runtimeOnly project(":mindcode-bridge")
 
         implementation arcModule("natives:natives-desktop")
         implementation arcModule("natives:natives-freetype-desktop")

@@ -1,0 +1,13 @@
+apply plugin: 'java-library'
+
+sourceSets {
+    main {
+        java.srcDirs = ['../../mindcode/annotations/src/main/java']
+        resources.srcDirs = ['src/main/resources']
+    }
+}
+
+dependencies {
+    implementation 'com.squareup:javapoet:1.13.0'
+    implementation 'org.jspecify:jspecify:1.0.1'
+}

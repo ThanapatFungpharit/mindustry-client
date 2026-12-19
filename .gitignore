@@ -22,6 +22,7 @@ ios/libs/
 /net/build/
 /tools/build/
 /tests/build/
+/mindcode-bridge/*/build/
 /server/build/
 ios/libs/
 changelog
