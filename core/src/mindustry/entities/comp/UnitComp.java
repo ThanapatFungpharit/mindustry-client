@@ -366,10 +366,12 @@ abstract class UnitComp implements Healthc, Physicsc, Hitboxc, Statusc, Teamc, I
             case shield -> shield = Math.max((float)value, 0f);
             case x -> {
                 x = World.unconv((float)value);
+                checkTreeFence(); // Client related: logic teleport, see HitboxComp
                 if(!isLocal()) snapInterpolation();
             }
             case y -> {
                 y = World.unconv((float)value);
+                checkTreeFence(); // Client related
                 if(!isLocal()) snapInterpolation();
             }
             case velocityX -> vel.x = (float)(value * tilesize / 60d);

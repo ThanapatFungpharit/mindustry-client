@@ -470,9 +470,10 @@ public class BlockRenderer{
         }
 
         if(brokenFade > 0.001f){
+            camera.bounds(Tmp.r1).grow(tilesize * 2f);
             for(BlockPlan plan : player.team().data().plans){
                 Block b = plan.block;
-                if(!camera.bounds(Tmp.r1).grow(tilesize * 2f).overlaps(Tmp.r2.setSize(b.size * tilesize).setCenter(plan.x * tilesize + b.offset, plan.y * tilesize + b.offset))) continue;
+                if(!Tmp.r1.overlaps(Tmp.r2.setSize(b.size * tilesize).setCenter(plan.x * tilesize + b.offset, plan.y * tilesize + b.offset))) continue;
 
                 Draw.alpha(0.50f * brokenFade); // Default is 0.33f
                 Draw.mixcol(Color.white, 0.2f + Mathf.absin(Time.globalTime, 6f, 0.2f));

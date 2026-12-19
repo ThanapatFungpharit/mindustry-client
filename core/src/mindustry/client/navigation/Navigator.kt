@@ -19,6 +19,33 @@ import mindustry.world.blocks.storage.*
 
 /** An abstract class for a navigation algorithm, i.e. A*.  */
 abstract class Navigator {
+    /** Reusable result buffer for [closestDockable]; navigation only runs on one thread at a time. */
+    private val nearbyUnits = Seq<Unit>(Unit::class.java)
+
+    /**
+     * Same as `Units.closest(team, x, y, range) { it.playerControllable() && !it.isPlayer }`, but safe to call from the client thread:
+     * [Units.closest] keeps its running result in static fields shared with the main thread, and `TeamData.tree()` lazily
+     * creates the tree. This reads the existing tree through its consistent off-thread path and keeps all state local.
+     */
+    private fun closestDockable(team: Team, x: Float, y: Float, range: Float): Unit? {
+        val tree = team.data().unitTree ?: return null
+        nearbyUnits.clear()
+        tree.intersect(x - range, y - range, range * 2f, range * 2f, nearbyUnits)
+        var best: Unit? = null
+        var bestDst = 0f
+        for (i in 0 until nearbyUnits.size) {
+            val u = nearbyUnits.items[i]
+            if (!u.within(x, y, range + u.hitSize / 2f) || !u.isValid || !u.playerControllable() || u.isPlayer) continue
+            val dst = u.dst2(x, y)
+            if (best == null || dst < bestDst) {
+                best = u
+                bestDst = dst
+            }
+        }
+        nearbyUnits.clear()
+        return best
+    }
+
     @JvmField
     var lastTp = 0L
     private val realObstacles = Seq<Circle>() // Avoids creating new lists every time navigate is called
@@ -102,7 +129,7 @@ abstract class Navigator {
             ) {
                 var best: Position = player.team().cores().min(Structs.comps(Structs.comparingInt { -it.block.size }, Structs.comparingFloat { it.dst2(end) }))
                 if (unit.type.coreUnitDock && ClientVars.ratelimitRemaining > 2) { // Try to use a unit if it's closer FINISHME: If the player is a different unit, they can still teleport to a closer one of the same type.
-                    val u = Units.closest(player.team(), end.x, end.y, unit.type.speed * 60F * 5) { u -> u.playerControllable() && !u.isPlayer } // Anything within a few seconds of the target
+                    val u = closestDockable(player.team(), end.x, end.y, unit.type.speed * 60F * 5) // Anything within a few seconds of the target
                     if (u != null && u.dst2(end) < best.dst2(end)) best = u
                 }
                 if (ClientVars.ratelimitRemaining > 1 && player.dst2(best) > buildingRange * buildingRange && player.dst2(end) > best.dst2(end) && player.dst2(best) > unit.speed() * unit.speed() * 24 * 24) { // don't try to move if we're already close to that core

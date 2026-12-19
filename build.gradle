@@ -510,6 +510,8 @@ project(":tests"){
         //fork every test so mods don't interact with each other
         forkEvery = 1
         jvmArgs = ["-XX:+HeapDumpOnOutOfMemoryError"]
+        //-PshuffleQueries: hand spatial query results to the game in random order, to check nothing depends on their order
+        if(project.hasProperty("shuffleQueries")) systemProperty "mindustry.shuffleQueries", "true"
         useJUnitPlatform()
         workingDir = new File("../core/assets")
         testLogging{

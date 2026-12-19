@@ -70,6 +70,7 @@ abstract class VelComp implements Posc{
         }else{
             x += cx;
             y += cy;
+            treeMoved(); // Client related
         }
     }
 
@@ -78,6 +79,7 @@ abstract class VelComp implements Posc{
         if(isRemote()){
             x += v.x;
             y += v.y;
+            treeMoved(); // Client related
         }
     }
 
@@ -86,6 +88,12 @@ abstract class VelComp implements Posc{
         if(isRemote()){
             x += vx;
             y += vy;
+            treeMoved(); // Client related
         }
+    }
+
+    /** Client related: these write x/y directly instead of through set(), so tell the spatial trees (see HitboxComp). */
+    private void treeMoved(){
+        if(self() instanceof Hitboxc h) h.checkTreeFence();
     }
 }

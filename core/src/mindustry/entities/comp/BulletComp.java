@@ -128,6 +128,7 @@ abstract class BulletComp implements Timedc, Damagec, Hitboxc, Teamc, Posc, Draw
                 //tunnel into the target a bit for better visuals
                 this.x = x + vel.x;
                 this.y = y + vel.y;
+                checkTreeFence(); // Client related, see HitboxComp
                 stickTo(other);
             }
         }else{
@@ -380,8 +381,14 @@ abstract class BulletComp implements Timedc, Damagec, Hitboxc, Teamc, Posc, Draw
     public void setProp(LAccess prop, double value){
         switch(prop){
             case health -> damage = (float)value;
-            case x -> x = World.unconv((float)value);
-            case y -> y = World.unconv((float)value);
+            case x -> {
+                x = World.unconv((float)value);
+                checkTreeFence(); // Client related: logic teleport, see HitboxComp
+            }
+            case y -> {
+                y = World.unconv((float)value);
+                checkTreeFence(); // Client related
+            }
             case velocityX -> vel.x = (float)(value * tilesize / 60d);
             case velocityY -> vel.y = (float)(value * tilesize / 60d);
             case rotation -> rotation = (float)value;

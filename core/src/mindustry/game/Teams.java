@@ -10,6 +10,7 @@ import mindustry.*;
 import mindustry.ai.*;
 import mindustry.annotations.Annotations.*;
 import mindustry.core.*;
+import mindustry.entities.*;
 import mindustry.gen.*;
 import mindustry.type.*;
 import mindustry.world.*;
@@ -194,10 +195,6 @@ public class Teams{
             if(data.cores.size > 0){
                 data.lastCore = data.cores.first();
             }
-            if(data.unitTree != null){
-                data.unitTree.clear();
-            }
-
             if(data.typeCounts != null){
                 Arrays.fill(data.typeCounts, 0);
             }
@@ -216,8 +213,9 @@ public class Teams{
         for(Unit unit : Groups.unit){
             if(unit.type == null) continue;
             TeamData data = unit.team.data();
-            data.tree().insert(unit);
             data.units.add(unit);
+            // Client related: incremental; only moves the unit if it left its node (or changed teams)
+            data.tree().update(unit);
             data.presentFlag = true;
 
             if(unit.team == state.rules.waveTeam && unit.isBoss()){
@@ -244,6 +242,13 @@ public class Teams{
         //update presence of each team.
         for(Team team : Team.all){
             TeamData data = team.data();
+
+            // Client related: every unit of this team is in the tree now, so any extra entry is stale (removed unit, type
+            // became null...); rebuild in that case
+            if(data.unitTree != null && data.unitTree.size() != data.units.size){
+                IncrementalQuadTree.fallbackRebuilds++;
+                data.unitTree.fill(data.units);
+            }
 
             if(data.presentFlag || data.active()){
                 present.add(data);
@@ -298,7 +303,7 @@ public class Teams{
         /** Turrets by range. Null if not active. */
         public @Nullable QuadTree<Building> turretTree;
         /** Quadtree for units of this team. Do not access directly. */
-        public @Nullable QuadTree<Unit> unitTree;
+        public @Nullable IncrementalQuadTree<Unit> unitTree;
         /** Current unit cap. Do not modify externally. */
         public int unitCap;
         /** Total unit count. */
@@ -439,8 +444,8 @@ public class Teams{
             typeCounts[type.id] = Math.max(amount + typeCounts[type.id], 0);
         }
 
-        public QuadTree<Unit> tree(){
-            if(unitTree == null) unitTree = new QuadTree<>(Vars.world.getQuadBounds(new Rect()));
+        public IncrementalQuadTree<Unit> tree(){
+            if(unitTree == null) unitTree = new IncrementalQuadTree<>(Vars.world.getQuadBounds(new Rect()), IncrementalQuadTree.slotTeam);
             return unitTree;
         }
 

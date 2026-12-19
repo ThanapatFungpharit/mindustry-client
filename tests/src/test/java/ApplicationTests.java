@@ -355,6 +355,192 @@ public class ApplicationTests{
         assertTrue(state.teams.playerCores().size > 0);
     }
 
+    /** Client related: the incrementally maintained spatial trees must match brute force, without falling back to rebuilds. */
+    @Test
+    void incrementalSpatialTrees(){
+        Log.info("incrementalSpatialTrees: shuffleResults=@", mindustry.entities.IncrementalQuadTree.shuffleResults);
+        for(int round = 0; round < 2; round++){ //the second round reloads the world, which resizes the trees
+            world.loadMap(testMap);
+            state.set(State.playing);
+            state.rules.waves = false;
+
+            arc.math.Rand rand = new arc.math.Rand(round);
+            Team[] teams = {Team.sharded, Team.crux, Team.malis};
+            UnitType[] types = {UnitTypes.dagger, UnitTypes.flare, UnitTypes.mace, UnitTypes.crawler};
+            float ww = world.unitWidth(), wh = world.unitHeight();
+
+            for(int i = 0; i < 300; i++){
+                types[i % types.length].spawn(teams[i % teams.length], rand.random(ww), rand.random(wh));
+            }
+
+            mindustry.entities.IncrementalQuadTree.fallbackRebuilds = 0;
+            Seq<Unit> removed = new Seq<>();
+
+            int maxBullets = 0, minUnits = Integer.MAX_VALUE;
+            for(int tick = 0; tick < 240; tick++){
+                //units kill each other quickly; keep the population up, which also spawns units mid-run
+                for(int i = Groups.unit.size(); i < 250; i++){
+                    types[i % types.length].spawn(teams[i % teams.length], rand.random(ww), rand.random(wh));
+                }
+
+                //fire some bullets every tick, so bullets are created, collide and expire throughout
+                for(int i = 0; i < 10 && Groups.unit.size() > 0; i++){
+                    Unit shooter = Groups.unit.index(rand.random(Groups.unit.size() - 1));
+                    UnitTypes.dagger.weapons.first().bullet.create(shooter, shooter.team, shooter.x, shooter.y, rand.random(360f));
+                }
+
+                //same order as Logic.update/updateEntities (Logic.update itself also runs client code that needs graphics)
+                asyncCore.begin();
+                Time.update();
+                state.teams.updateTeamStats();
+                Groups.updatePooling();
+                Groups.bullet.updatePhysics();
+                Groups.unit.updatePhysics();
+                Groups.all.update();
+                Groups.unit.update();
+                Groups.build.update();
+                Groups.bullet.update();
+                Groups.bullet.collide();
+                asyncCore.end();
+
+                checkSpatialTrees("round " + round + " tick " + tick);
+                maxBullets = Math.max(maxBullets, Groups.bullet.size());
+                minUnits = Math.min(minUnits, Groups.unit.size());
+
+                if(Groups.unit.size() == 0) continue;
+                Unit unit = Groups.unit.index(rand.random(Groups.unit.size() - 1));
+
+                switch(tick % 6){
+                    //teleport: must be visible to queries immediately, without a maintenance pass
+                    case 0 -> {
+                        unit.set(rand.random(ww), rand.random(wh));
+                        checkSpatialQueries(unit, "teleport tick " + tick);
+                    }
+                    //team change, picked up by the next tick's team stats
+                    case 1 -> unit.team(teams[rand.random(teams.length - 1)]);
+                    //remove after moving, without a maintenance pass in between
+                    case 2 -> {
+                        unit.x += 500f;
+                        unit.remove();
+                        assertFalse(((mindustry.entities.IncrementalQuadTree<Unit>)unit.team.data().tree()).contains(unit), "removed unit still in team tree");
+                        removed.add(unit);
+                    }
+                    //logic processor teleport (writes x/y directly, not through set())
+                    case 4 -> {
+                        unit.setProp(mindustry.logic.LAccess.x, World.conv(rand.random(ww)));
+                        unit.setProp(mindustry.logic.LAccess.y, World.conv(rand.random(wh)));
+                        checkSpatialQueries(unit, "setprop tick " + tick);
+                    }
+                    //large move(); for flying units this skips tile collision and writes x/y directly
+                    case 5 -> {
+                        Unit flyer = Groups.unit.find(u -> u.type.flying);
+                        if(flyer != null){
+                            flyer.move(rand.range(400f), rand.range(400f));
+                            checkSpatialQueries(flyer, "move tick " + tick);
+                        }
+                    }
+                    //payload style: re-add a previously removed unit somewhere else
+                    case 3 -> {
+                        if(removed.any()){
+                            Unit re = removed.pop();
+                            re.set(rand.random(ww), rand.random(wh));
+                            re.add();
+                            checkSpatialQueries(re, "re-add tick " + tick);
+                        }
+                    }
+                }
+            }
+
+            assertTrue(maxBullets > 100 && minUnits > 50, "test should keep many entities alive: " + maxBullets + " bullets, " + minUnits + " units");
+            assertEquals(0, mindustry.entities.IncrementalQuadTree.fallbackRebuilds, "incremental maintenance fell back to rebuilding");
+        }
+    }
+
+    /**
+     * Client related: which of two overlapping enemies a non-piercing bullet hits depends on query order, which differs from
+     * vanilla. Under any order, it must hit exactly one of them, exactly once.
+     */
+    @Test
+    void bulletHitsExactlyOneOverlappingTarget(){
+        boolean shuffle = mindustry.entities.IncrementalQuadTree.shuffleResults;
+        mindustry.entities.IncrementalQuadTree.shuffleResults = true;
+        try{
+            world.loadMap(testMap);
+            state.set(State.playing);
+            state.rules.waves = false;
+
+            var bulletType = UnitTypes.dagger.weapons.first().bullet;
+            assertEquals(1, bulletType.pierceCap <= 0 && !bulletType.pierce ? 1 : 0, "test needs a non-piercing bullet");
+
+            boolean[] hitEach = new boolean[2];
+            float x = world.unitWidth() / 2f, y = world.unitHeight() / 2f;
+            for(int trial = 0; trial < 40; trial++){
+                Unit a = UnitTypes.mace.spawn(Team.crux, x, y), b = UnitTypes.mace.spawn(Team.crux, x + 1f, y);
+                Unit shooter = UnitTypes.dagger.spawn(Team.sharded, x - 200f, y);
+                float ha = a.health, hb = b.health;
+
+                Bullet bullet = bulletType.create(shooter, Team.sharded, x - 2f, y, 0f);
+
+                for(int tick = 0; tick < 3 && bullet.isAdded(); tick++){
+                    Time.update();
+                    state.teams.updateTeamStats();
+                    Groups.bullet.updatePhysics();
+                    Groups.unit.updatePhysics();
+                    Groups.bullet.update();
+                    Groups.bullet.collide();
+                }
+
+                boolean damagedA = a.health < ha, damagedB = b.health < hb;
+                assertFalse(bullet.isAdded(), "bullet should have hit something");
+                assertTrue(damagedA ^ damagedB, "non-piercing bullet must hit exactly one target, hit a: " + damagedA + ", b: " + damagedB);
+                if(damagedA) hitEach[0] = true;
+                if(damagedB) hitEach[1] = true;
+
+                a.remove();
+                b.remove();
+                shooter.remove();
+                Groups.updatePooling();
+            }
+            //with shuffled results, both must get picked sometimes; this shows the choice really is order dependent
+            assertTrue(hitEach[0] && hitEach[1], "shuffling should let either target be hit");
+        }finally{
+            mindustry.entities.IncrementalQuadTree.shuffleResults = shuffle;
+        }
+    }
+
+    void checkSpatialTrees(String where){
+        assertNull(((mindustry.entities.IncrementalQuadTree<?>)Groups.unit.tree()).validate(), where + ": unit tree");
+        assertNull(((mindustry.entities.IncrementalQuadTree<?>)Groups.bullet.tree()).validate(), where + ": bullet tree");
+        for(Team team : Team.all){
+            var tree = team.data().unitTree;
+            if(tree != null) assertNull(tree.validate(), where + ": team tree " + team);
+        }
+    }
+
+    void checkSpatialQueries(Unit around, String where){
+        float x = around.x - 120f, y = around.y - 120f, size = 240f;
+        Rect hb = new Rect();
+
+        ObjectSet<Unit> expectedAll = new ObjectSet<>(), expectedTeam = new ObjectSet<>(), gotAll = new ObjectSet<>(), gotTeam = new ObjectSet<>();
+        for(Unit u : Groups.unit){
+            u.hitbox(hb);
+            if(hb.overlaps(x, y, size, size)){
+                expectedAll.add(u);
+                if(u.team == around.team && u.type != null) expectedTeam.add(u);
+            }
+        }
+
+        Groups.unit.intersect(x, y, size, size, (arc.func.Cons<Unit>)gotAll::add);
+        around.team.data().tree().intersect(x, y, size, size, (arc.func.Cons<Unit>)gotTeam::add);
+
+        assertTrue(expectedAll.contains(around), where);
+        assertEquals(expectedAll, gotAll, where + ": unit group query");
+        //team trees are only maintained for units counted in team stats, so a unit added this tick may be missing; others must match
+        gotTeam.add(around);
+        expectedTeam.add(around);
+        assertEquals(expectedTeam, gotTeam, where + ": team tree query");
+    }
+
     void updateBlocks(int times){
         for(Tile tile : world.tiles){
             if(tile.build != null && tile.isCenter()){

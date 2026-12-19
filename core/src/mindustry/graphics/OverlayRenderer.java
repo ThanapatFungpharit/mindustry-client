@@ -112,6 +112,7 @@ public class OverlayRenderer{
                 if (i == 0) {
                     //drawPlan
                     plan.animScale = 1.0F;
+                    if (!cameraBounds.overlaps(plan.block.bounds(plan.x, plan.y, Tmp.r1))) continue; // Checked before validPlace, which is expensive
                     if (plan.breaking) control.input.drawSelected(plan.x, plan.y, plan.block, Pal.freeze);
                     else plan.block.drawPlan(plan, (cons) -> {for(var req:frozenPlans)cons.get(req);}, (Build.validPlace(plan.block, team, plan.x, plan.y, plan.rotation) && Build.validPlaceCoreRange(plan.block, team, plan.x, plan.y)) || control.input.planMatches(plan), 1.0F, true);
                 } else {

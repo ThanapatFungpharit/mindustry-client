@@ -36,6 +36,9 @@ object Client {
     /** Not actually tiles, instead Float pairs */
     val tilesFlying = FloatSeq()
     val tilesNaval = Seq<Tile>()
+    /** Cached ground spawn path polylines: world x/y pairs, with [groundPathEnds] marking where each path ends */
+    private val groundPathPoints = FloatSeq()
+    private val groundPathEnds = IntSeq()
     val timer = Interval(4)
     val autoTransfer by lazy(::AutoTransfer) // FINISHME: Awful
 
@@ -55,6 +58,10 @@ object Client {
         mindustry.client.scheme.SchemeVars.init()
         mindustry.client.multiclient.MultiClient.init()
         ClientLogic()
+        Events.on(EventType.WorldLoadEvent::class.java) {
+            groundPathPoints.clear()
+            groundPathEnds.clear()
+        }
         Server // Force the init block to be run
         CustomMode // Force the init block to be run
 
@@ -113,15 +120,23 @@ object Client {
                 tilesFlying.clear()
                 spawner.eachGroundSpawn { x, y -> tiles.add(world.tile(x, y) ?: return@eachGroundSpawn) }
                 spawner.eachFlyerSpawn(tilesFlying::add) // FINISHME: Add a path for each unit type? Also add this to the non line based path drawing
-            }
-            val field = pathfinder.getField(state.rules.waveTeam, Pathfinder.costGround, Pathfinder.fieldCore)
-            for (t in tiles) {
-                var target = t
-                Lines.beginLine()
-                Lines.linePoint(target)
-                while(target != pathfinder.getTargetTile(target, field).also { target = it }) {
-                    Lines.linePoint(target)
+                groundPathPoints.clear()
+                groundPathEnds.clear()
+                val field = pathfinder.getField(state.rules.waveTeam, Pathfinder.costGround, Pathfinder.fieldCore)
+                for (t in tiles) {
+                    var target = t
+                    groundPathPoints.add(target.drawx(), target.drawy())
+                    while(target != pathfinder.getTargetTile(target, field).also { target = it }) {
+                        groundPathPoints.add(target.drawx(), target.drawy())
+                    }
+                    groundPathEnds.add(groundPathPoints.size)
                 }
+            }
+            var start = 0
+            for (i in 0..<groundPathEnds.size) {
+                val end = groundPathEnds.get(i)
+                Lines.beginLine()
+                for (j in start..<end step 2) Lines.linePoint(groundPathPoints.get(j), groundPathPoints.get(j + 1))
                 Lines.endLine()
             }
 
