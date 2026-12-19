@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Foo's Client: a fork of Anuken's Mindustry (v8 branch) that adds client-side features (antigrief tools, navigation/autopilot, encrypted/signed chat, client commands, etc.). It is a full game fork, not a mod — client code lives inside `core/` and is called directly from patched vanilla classes. Upstream Mindustry releases are periodically merged in (e.g. `Merge tag 'v160.7' into v8`).
+null: a fork of Anuken's Mindustry (v8 branch) that adds client-side features (antigrief tools, navigation/autopilot, encrypted/signed chat, client commands, etc.). It is a full game fork, not a mod — client code lives inside `core/` and is called directly from patched vanilla classes. Upstream Mindustry releases are periodically merged in (e.g. `Merge tag 'v160.7' into v8`).
 
 ## Build / run / test
 

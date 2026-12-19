@@ -69,7 +69,7 @@ public class MenuFragment{
         parent.fill(c ->
             c.bottom().left().image(
                     Core.atlas.find("flarogus")
-            ).tooltip("Foo's Client now includes Flarogus Client and Zxtej's client. Praise the almighty flarogus.")
+            ).tooltip("null now includes Flarogus Client and Zxtej's client. Praise the almighty flarogus.")
             .size(60, 60).pad(5)
         );
 
