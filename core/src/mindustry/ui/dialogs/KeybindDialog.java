@@ -200,7 +200,12 @@ public class KeybindDialog extends Dialog{
     /** Exact combo string used to detect shared keys, or null for unbound/two-key axis binds. */
     private static @Nullable String comboOf(Axis value){
         if(value.key == null || value.key == KeyCode.unset) return null;
-        return Binding.describe(value);
+        if(value.modifiers.length < 2) return Binding.describe(value);
+        //Ctrl + Shift + X and Shift + Ctrl + X are the same combo
+        Axis sorted = new Axis(value.key);
+        sorted.modifiers = value.modifiers.clone();
+        Arrays.sort(sorted.modifiers, Comparator.comparing(KeyCode::getModifierName));
+        return Binding.describe(sorted);
     }
 
     private static String describeOrUnset(KeybindValue value){
@@ -254,7 +259,7 @@ public class KeybindDialog extends Dialog{
             KeyCode main = pressed.pop();
             Axis axis = new Axis(main);
             axis.modifiers = pressed.toArray(KeyCode.class);
-            done.get(Binding.describe(axis));
+            done.get(comboOf(axis));
         };
         dialog.addListener(new InputListener(){
             @Override
@@ -305,6 +310,7 @@ public class KeybindDialog extends Dialog{
     void rebind(KeyBind bind, Seq<KeyCode> modifiers, KeyCode newKey){
         if(rebindDialog != null) rebindDialog.hide();
         boolean isAxis = bind.defaultValue instanceof Axis axis && axis.min != null;
+        Axis previous = bind.value;
 
         if(isAxis){
             if(newKey.axis || !rebindMin){
@@ -314,8 +320,8 @@ public class KeybindDialog extends Dialog{
         }else{
             bind.value = new Axis(newKey);
         }
-        if(modifiers.any()) bind.value.modifiers = modifiers.toArray(KeyCode.class);
-        else bind.value.clearModifiers();
+        //The first key of an axis doesn't change the value yet. The old value may be the default itself, so it must not be modified
+        if(bind.value != previous) bind.value.modifiers = modifiers.toArray(KeyCode.class);
 
         bind.save();
 
@@ -378,7 +384,12 @@ public class KeybindDialog extends Dialog{
 
             @Override
             public boolean keyDown(InputEvent event, KeyCode keycode){
-                pressedKeys.add(keycode);
+                //Escape cancels, except for the menu bind which uses it by default
+                if(keyBind != Binding.menu && (keycode == KeyCode.escape || keycode == KeyCode.back)){
+                    rebindDialog.hide();
+                    return false;
+                }
+                if(!pressedKeys.contains(keycode)) pressedKeys.add(keycode);
                 return false;
             }
 
