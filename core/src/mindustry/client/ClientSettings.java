@@ -128,6 +128,7 @@ public class ClientSettings{
         check("blockreplace", true);
         check("instantturn", true);
         check("autoboost", false);
+        check("unitboosthold", true);
         check("autotarget-prefire", true);
         check("autobreakboulders", true);
         check("assumeunstrict", false);

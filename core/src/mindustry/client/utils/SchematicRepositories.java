@@ -131,6 +131,10 @@ public class SchematicRepositories {
         Core.app.post(() -> {
             Log.err("Schematic repository " + link + " could not be reached", e);
             ui.showException(Core.bundle.format("client.schematic.browser.fail.fetch", link), e);
+            if (unfetched.remove(link) && unfetched.isEmpty()) { // The final fetch failed: load the results of the fetches that didn't
+                load();
+                onFetched.run();
+            }
         });
     }
 

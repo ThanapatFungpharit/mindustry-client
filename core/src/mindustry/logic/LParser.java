@@ -6,6 +6,8 @@ import mindustry.*;
 import mindustry.gen.*;
 import mindustry.logic.LStatements.*;
 
+import java.util.*;
+
 public class LParser{
     private static final String[] tokens = new String[16];
     private static final int maxJumps = 500;
@@ -201,9 +203,14 @@ public class LParser{
                 }else{
                     //attempt parsing using custom parser if a match is found; this is for mods
                     if(LAssembler.customParsers.containsKey(tokens[0])){
-                        var parsed = LAssembler.customParsers.get(tokens[0]).get(tokens);
+                        LStatement parsed;
+                        try{
+                            parsed = LAssembler.customParsers.get(tokens[0]).get(Arrays.copyOf(tokens, tok));
+                        }catch(Exception e){
+                            parsed = new InvalidStatement();
+                        }
 
-                        if(!privileged && parsed != null && parsed.privileged()){
+                        if(parsed == null || (!privileged && parsed.privileged())){
                             statements.add(new InvalidStatement());
                         }else{
                             statements.add(parsed);
