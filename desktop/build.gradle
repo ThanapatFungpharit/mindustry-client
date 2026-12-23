@@ -44,7 +44,7 @@ tasks.register('run', JavaExec){
 }
 
 tasks.register('dist', Jar){
-    dependsOn configurations.runtimeClasspath
+    dependsOn classes, configurations.runtimeClasspath
     mustRunAfter ":tools:pack"
     from files(sourceSets.main.output.classesDirs)
     from files(sourceSets.main.output.resourcesDir)
