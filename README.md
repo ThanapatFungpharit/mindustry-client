@@ -1,4 +1,4 @@
-![Logo](foo.png)
+![Logo](null.png)
 
 [![Tests](../../actions/workflows/tests.yml/badge.svg?branch=v8)](../../actions/workflows/tests.yml)
 [![Discord](https://img.shields.io/discord/741710208501547161.svg?logo=discord&logoColor=white&logoWidth=20&labelColor=7289DA&label=Discord&color=17cf48)](https://discord.gg/yp9ZW7j)

@@ -127,7 +127,7 @@ public class DesktopLauncher extends ClientLauncher{
                     }
                 }
                 if(!(OS.isMac && Version.build != -1)){
-                    setWindowIcon(FileType.internal, "icons/foo_64.png"); // FINISHME: Why don't we just replace icon_64.png?
+                    setWindowIcon(FileType.internal, "icons/null_64.png"); // FINISHME: Why don't we just replace icon_64.png?
                 }
             }});
         }catch(Throwable e){
