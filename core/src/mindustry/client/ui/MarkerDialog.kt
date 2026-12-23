@@ -16,7 +16,7 @@ object MarkerDialog : BaseDialog("@client.markers") {
     private val list = Table().top()
 
     init {
-        cont.pane(list).grow().maxWidth(CONTENT_WIDTH).scrollX(false)
+        cont.contentPane(list)
         addCloseButton()
         buttons.button("@client.markers.add", Icon.add) { edit(null) }
         shown(::rebuild)
@@ -63,9 +63,7 @@ object MarkerDialog : BaseDialog("@client.markers") {
                 ui.picker.show(color) { color = it.cpy() }
             }
 
-            buttons.defaults().size(210f, 64f)
-            buttons.button("@cancel", Icon.cancel, ::hide)
-            buttons.button("@save", Icon.save) {
+            confirmButtons("@save", Icon.save) {
                 val newX = x.text.toInt()
                 val newY = y.text.toInt()
                 if (marker == null) Markers.add(Markers.Marker(newX, newY, name.text, color, Icon.star))

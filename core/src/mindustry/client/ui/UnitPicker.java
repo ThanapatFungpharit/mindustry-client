@@ -74,20 +74,21 @@ public class UnitPicker extends BaseDialog {
         type = null;
 
         Timer.schedule(() -> Core.app.post(() -> {
-            if (unit.isPlayer()) {
-                Toast t = new Toast(3);
-                if (unit.isLocal()) {
-                    t.add("@client.unitpicker.success");
-                } else if (unit.getPlayer() != null && !unit.isLocal()) {
-                    type = unit.type;
-                    t.add(Core.bundle.format("client.unitpicker.alreadyinuse", unit.type, unit.getPlayer().name));
-                }
-            } else { // This happens sometimes, idk man FINISHME: Cleanup
-                Log.err("???");
-                type = unit.type;
-            }
+            if (!announceResult(unit)) Log.err("???"); // This happens sometimes, idk man FINISHME: Cleanup
         }), net.client() ? netClient.getPing() / 1000f + .3f : 0);
 
+    }
+
+    /** Says whether the player got {@code unit}, and keeps looking for another one of its type if not. @return false if nobody controls it */
+    private boolean announceResult(Unit unit){
+        if(unit.isLocal()){
+            Notify.toast("@client.unitpicker.success");
+            return true;
+        }
+        type = unit.type;
+        if(!unit.isPlayer()) return false;
+        Notify.toast(Core.bundle.format("client.unitpicker.alreadyinuse", unit.type, unit.getPlayer().name));
+        return true;
     }
 
     public boolean pickUnit(UnitType type){
@@ -98,13 +99,12 @@ public class UnitPicker extends BaseDialog {
         if (type == null || !state.rules.possessionAllowed) return false; // FINISHME: Message when possession not allowed
         var found = findUnit(type, x, y, fast);
 
-        Toast t = new Toast(3);
         if (found != null) {
             Call.unitControl(player, found); // Switch to unit FINISHME: Handle as config due to ratelimit
-            t.add("@client.unitpicker.success");
+            Notify.toast("@client.unitpicker.success");
             this.type = null;
         } else {
-            t.add(Core.bundle.format("client.unitpicker.notfound", type));
+            Notify.toast(Core.bundle.format("client.unitpicker.notfound", type));
             this.type = type;
         }
         return found != null;
@@ -131,44 +131,10 @@ public class UnitPicker extends BaseDialog {
             Timer.schedule(() -> Core.app.post(() -> {
                 Call.unitControl(player, event.oldUnit); // FINISHME: Handle as config due to ratelimit
                 Timer.schedule(() -> Core.app.post(() -> { // Delay by a frame + ping so the unit is actually unloaded in time.
-                    if (event.oldUnit.isPlayer()) {
-                        Toast t = new Toast(3);
-                        if (event.oldUnit.isLocal()) {
-                            type = null;
-                            t.add("@client.unitpicker.success");
-                        } else if (event.oldUnit.getPlayer() != null && !event.oldUnit.isLocal()) {
-                            t.add(Core.bundle.format("client.unitpicker.alreadyinuse", event.oldUnit.type, event.oldUnit.getPlayer().name));
-                            type = event.oldUnit.type;
-                        } else t.add("[scarlet]This wasn't supposed to happen...");
-                    }
+                    announceResult(event.oldUnit);
                 }), net.client() ? netClient.getPing()/1000f + .3f: 0);
             }), net.client() ? netClient.getPing()/1000f + .3f: 0);
         });
-
-//        Events.on(EventType.UnitUnloadEvent.class, event -> {
-//            if (type == null || event.unit.type != type || event.unit.team != player.team()) return;
-//            var temp = type;
-//            type = null;
-//            Timer.schedule(() -> Core.app.post(() -> { // Delay by a frame + ping so the unit is actually unloaded in time.
-//                var found = findUnit(temp);
-//                if (found == null) return;
-//                type = null;
-//                Call.unitControl(player, found);
-//                Timer.schedule(() -> Core.app.post(() -> {
-//                    if (found.isPlayer()) {
-//                        Toast t = new Toast(3);
-//                        if (found.isLocal()) {
-//                            t.add("@client.unitpicker.success");
-//                        } else if (found.getPlayer() != null && !found.isLocal()) {
-//                            type = found.type;
-//                            t.add(Core.bundle.format("client.unitpicker.alreadyinuse", found.type, found.getPlayer().name));
-//                        }
-//                    } else { // This happens sometimes, idk man FINISHME: Cleanup
-//                        type = event.unit.type;
-//                    }
-//                }), net.client() ? netClient.getPing() / 1000f + .3f : 0);
-//            }), net.client() ? netClient.getPing()/1000f + .3f: 0);
-//        });
 
         Events.on(EventType.WorldLoadEvent.class, event -> {
             if (!ClientVars.syncing) {

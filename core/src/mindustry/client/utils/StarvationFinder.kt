@@ -9,7 +9,6 @@ import arc.util.*
 import mindustry.Vars.*
 
 import mindustry.ctype.*
-import mindustry.game.EventType.*
 import mindustry.gen.*
 import mindustry.graphics.*
 import mindustry.type.*
@@ -24,46 +23,39 @@ import mindustry.world.consumers.*
  * The opposite of [OverloadAlarm]: finds buildings on the player's team that stand idle, says why, and follows the supply
  * upstream to the building that is really at fault (e.g. a smelter is idle because the drill feeding it has no power).
  */
-object StarvationFinder {
+object StarvationFinder : BuildingScan {
     enum class Reason { NO_ITEM, NO_LIQUID, NO_POWER, NO_AMMO, OUTPUT_FULL, NO_HEAT, CLOGGED, NOT_SUPPLIED, SOURCE_EMPTY, NO_GENERATOR, POWER_SHORT, TOO_SLOW }
 
     /** Why [build] isn't running. [content] is the missing (or clogging) item or liquid, if that is known. */
     class Diagnosis(@JvmField val build: Building, @JvmField val reason: Reason, @JvmField val content: UnlockableContent? = null) {
         fun describe(): String {
-            val name = content?.let { (if (it.hasEmoji()) it.emoji() + " " else "") + it.localizedName } ?: Core.bundle.get("client.starvation.input")
+            val name = content?.iconName ?: Core.bundle.get("client.starvation.input")
             return Core.bundle.format("client.starvation.reason." + reason.name.lowercase(), name)
         }
     }
 
-    private const val SCAN_INTERVAL = 60f // ticks
     private const val ALERT_COOLDOWN = 15_000L // ms
     private const val MAX_TRACE = 1500 // buildings visited per trace
     private const val MAX_DEPTH = 8
     /** A power graph satisfied less than this makes its consumers count as unpowered. */
     private const val LOW_POWER = 0.25f
 
-    private var since = IntFloatMap()
-    private var nextSince = IntFloatMap()
-    private val starved = Seq<Diagnosis>(false)
-    private var alerted = IntSet()
-    private var nextAlerted = IntSet()
-    private var lastAlert = 0L
-    private val timer = Interval()
+    private val tracker = ProblemTracker<Diagnosis>(ALERT_COOLDOWN) { it.build }
+    /** The problems worth an alert. */
+    private val alarming = Seq<Diagnosis>(false)
     private val color = Color()
 
     private var hovered: Building? = null
     private var hoveredAt = 0f
     private var hoveredText = ""
 
-    fun init() {
-        Events.on(WorldLoadEvent::class.java) { clear() }
-    }
+    override val every get() = 2 // Diagnosing is the most expensive of the scans
+    override fun enabled() = Core.settings.getBool("starvation")
 
-    private fun clear() {
-        since.clear()
-        starved.clear()
-        alerted.clear()
+    override fun clear() {
+        tracker.clear()
         hovered = null
+        hoveredRoot = null
     }
 
     /** Why [b] can't run right now, or null when it runs, has nothing to do, or was switched off on purpose. */
@@ -227,46 +219,26 @@ object StarvationFinder {
         }
     }
 
-    fun update() {
-        if (!Core.settings.getBool("starvation") || player == null || !state.isGame) {
-            if (!since.isEmpty || !starved.isEmpty) clear()
-            return
-        }
-        if (!timer.get(SCAN_INTERVAL)) return
-        val delay = Core.settings.getInt("starvation-delay", 10) * 60f
-        starved.clear()
-        nextSince.clear()
-        for (b in player.team().data().buildings) {
-            val d = diagnose(b) ?: continue
-            val start = since.get(b.pos(), Time.time)
-            nextSince.put(b.pos(), start)
-            if (Time.time - start >= delay) starved.add(d)
-        }
-        since = nextSince.also { nextSince = since }
+    override fun begin() = tracker.begin(Core.settings.getInt("starvation-delay") * 60f)
 
-        nextAlerted.clear()
-        var nearest: Diagnosis? = null
-        var count = 0
-        for (d in starved) {
-            if (d.reason == Reason.OUTPUT_FULL) continue // Normal in a base that is doing well: highlighted, but no alarm
-            if (alerted.contains(d.build.pos())) { nextAlerted.add(d.build.pos()); continue }
-            count++
-            if (nearest == null || d.build.dst2(player) < nearest.build.dst2(player)) nearest = d
-        }
-        if (nearest != null && Core.settings.getBool("starvation-notify") && Time.timeSinceMillis(lastAlert) > ALERT_COOLDOWN) {
-            lastAlert = Time.millis()
-            for (d in starved) nextAlerted.add(d.build.pos())
-            ui.showInfoToast(Core.bundle.format("client.starvation.alert", count, nearest.build.block.localizedName, nearest.build.tileX(), nearest.build.tileY(), trace(nearest).describe()), 4f)
-            Sounds.uiNotify.play(Core.settings.getInt("sfxvol") / 100f)
-        }
-        alerted = nextAlerted.also { nextAlerted = alerted }
+    override fun visit(b: Building) {
+        diagnose(b)?.let { tracker.report(it) }
     }
 
-    /** On-screen part of [starved], only used while drawing */
+    override fun finish() {
+        tracker.finish()
+        alarming.clear()
+        for (d in tracker.problems) if (d.reason != Reason.OUTPUT_FULL) alarming.add(d) // That is normal in a base that is doing well: highlighted, but no alarm
+        tracker.alert(alarming, Core.settings.getBool("starvation-notify")) { nearest, count ->
+            Core.bundle.format("client.starvation.alert", count, nearest.build.block.localizedName, nearest.build.tileX(), nearest.build.tileY(), trace(nearest).describe())
+        }
+    }
+
+    /** On-screen part of the [tracker]'s problems, only used while drawing */
     private val visible = Seq<Diagnosis>(false)
 
     fun draw() {
-        if (starved.isEmpty || !Core.settings.getBool("starvation")) return
+        if (tracker.problems.isEmpty || !Core.settings.getBool("starvation")) return
         val bounds = Core.camera.bounds(Tmp.r3).grow(tilesize * 4f)
         val pulse = Mathf.absin(5f, 1f)
         val mouse = Core.input.mouseWorld()
@@ -275,7 +247,7 @@ object StarvationFinder {
         // its buffers) several times per building, so each kind is drawn in its own pass
         var hoveredCause: Diagnosis? = null
         visible.clear()
-        for (d in starved) {
+        for (d in tracker.problems) {
             val b = d.build
             if (!b.isValid || !bounds.contains(b.x, b.y)) continue
             visible.add(d)

@@ -39,7 +39,6 @@ public class SchemeVars {
     public static ContentSelectDialog<Item> item;
 
     public static ImageParserDialog parser;
-    public static ServerUtils serverUtils;
 
     /** Called from Client.initialize(), before content and UI exist. */
     public static void init(){
@@ -61,7 +60,7 @@ public class SchemeVars {
             // the save or server may apply content patches before the map ends loading,
             // so the content lists are rebuilt for the patched content
             updateContent();
-            if(settings.getInt("adminsway", 0) == 3) admins = AdminsConfigDialog.detectTools();
+            if(settings.getInt("adminsway") == 3) admins = AdminsConfigDialog.detectTools();
         });
 
         rulesetter = new RuleSetterDialog();
@@ -78,8 +77,6 @@ public class SchemeVars {
         tile = new TileSelectDialog();
 
         parser = new ImageParserDialog();
-        serverUtils = new ServerUtils();
-        serverUtils.init();
 
         units.load();
         updateContent();

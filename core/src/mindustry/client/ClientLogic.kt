@@ -93,9 +93,6 @@ class ClientLogic {
             overdrives.clear()
             massDrivers.clear()
             payloadMassDrivers.clear()
-            Client.tiles.clear()
-            Client.tilesNaval.clear()
-            Client.tilesFlying.clear()
         }
 
         Events.on(MenuReturnEvent::class.java) { // Run when returning to the title screen
@@ -146,7 +143,7 @@ class ClientLogic {
             if (settings.getBool("showidinjoin")) {
                 val id = e.player.id.toString()
                 ui.chatfrag.addMsg(bundle.format("client.connected.withid", id))
-                    .addButton(id) { app.clipboardText = "!undo $id" }
+                    .addButton(id) { Notify.copy("!undo $id") }
             }
         }
 
@@ -156,11 +153,11 @@ class ClientLogic {
             val id = e.player.id.toString()
 
             if (settings.getBool("clientjoinleave") && !Server.io() && (ui.chatfrag.messages.isEmpty || !Strings.stripColors(ui.chatfrag.messages.first().message).equals("${Strings.stripColors(e.player.name)} has disconnected.")))
-                ui.chatfrag.addMsg(bundle.format("client.disconnected", e.player.name)).addButton(e.player.name) { app.clipboardText = id } // FINISHME: Also apply to io leaves!
+                ui.chatfrag.addMsg(bundle.format("client.disconnected", e.player.name)).addButton(e.player.name) { Notify.copy(id) } // FINISHME: Also apply to io leaves!
 
-            if (settings.getBool("showidinjoinleave", false))
+            if (settings.getBool("showidinjoinleave"))
                 ui.chatfrag.addMsg(bundle.format("client.disconnected.withid", id))
-                    .addButton(id) { app.clipboardText = "!undo $id" }
+                    .addButton(id) { Notify.copy("!undo $id") }
         }
 
         Events.on(GameOverEventClient::class.java) {

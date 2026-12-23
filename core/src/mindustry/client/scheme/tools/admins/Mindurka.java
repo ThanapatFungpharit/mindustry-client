@@ -2,6 +2,7 @@ package mindustry.client.scheme.tools.admins;
 
 import arc.math.geom.Position;
 import arc.struct.Seq;
+import mindustry.client.ui.*;
 import mindustry.ctype.MappableContent;
 import mindustry.entities.units.BuildPlan;
 import mindustry.game.Team;
@@ -38,12 +39,12 @@ public class Mindurka implements AdminsTools {
     }
 
     public boolean manageTeamRuleBool(int teamId, boolean value, String name) {
-        ui.showInfoFade("@admins.notsupported");
+        Notify.toast("@admins.notsupported");
         return false;
     }
 
     public boolean manageTeamRuleStr(int teamId, String value, String name) {
-        ui.showInfoFade("@admins.notsupported");
+        Notify.toast("@admins.notsupported");
         return false;
     }
 
@@ -57,7 +58,7 @@ public class Mindurka implements AdminsTools {
 
         // chars (String.length), as NetClient.sendChatMessage compares the message with maxTextLength (NetClient.java:328)
         if (command.length() > maxTextLength) {
-            ui.showInfoFade(bundle.format("scheme.rule.toolong", command.length(), maxTextLength));
+            Notify.toast(bundle.format("scheme.rule.toolong", command.length(), maxTextLength));
             return false;
         }
 
@@ -268,15 +269,6 @@ public class Mindurka implements AdminsTools {
                 sendPacket("schemesize.fill", params[0], 0, params[1], params[2], s[0], s[1], s[2], s[3]);
             }
         }
-    }
-
-    public boolean unusable() {
-        boolean admin = !player.admin && !settings.getBool("adminsalways");
-        if (!settings.getBool("adminsenabled")) {
-            ui.showInfoFade(disabled);
-            return true;
-        } else if (admin) ui.showInfoFade("@admins.notanadmin");
-        return admin; // darkness was here
     }
 
     private static void send(String command, Object... args) {

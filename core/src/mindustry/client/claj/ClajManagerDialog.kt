@@ -7,6 +7,7 @@ import arc.scene.ui.layout.*
 import arc.util.*
 import mindustry.*
 import mindustry.client.claj.ClajSupport.createRoom
+import mindustry.client.ui.*
 import mindustry.client.utils.*
 import mindustry.gen.*
 import mindustry.ui.*
@@ -59,7 +60,7 @@ class ClajManagerDialog : BaseDialog("@client.claj.manage") {
             }.growX()
             table { btns: Table ->
                 btns.defaults().size(48f).padLeft(8f)
-                btns.button(Icon.copy, Styles.clearNonei) { Core.app.clipboardText = link }
+                btns.button(Icon.copy, Styles.clearNonei) { Notify.copy(link) }
                 btns.button(Icon.cancel, Styles.clearNonei) { close() }
             }
             client = createRoom(serverIP, serverPort, this, null)

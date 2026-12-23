@@ -54,17 +54,15 @@ class TLSKeyDialog : BaseDialog("@client.certs.manage.title") {
             aliasInput.setFilter { _, c -> c.isLetterOrDigit() }
             aliasInput.messageText = "@client.cert.noalias"
             cont.add(cert.readableName).color(ClientTheme.muted).padBottom(8f).row()
-            cont.add(aliasInput).width(minOf(400f, ClientTheme.availableWidth(60f)))
+            cont.add(aliasInput).width(ClientTheme.fitWidth(400f))
 
-            buttons.defaults().size(210f, 64f)
-            buttons.button("@cancel", Icon.cancel, ::hide)
-            buttons.button("@ok", Icon.ok) {
+            confirmButtons("@ok", Icon.ok) {
                 val alias = aliasInput.text
                 if (alias.isBlank()) store.removeAlias(cert)
                 else if (!alias.equals(store.alias(cert), true)) {
                     if (store.trusted().any { it.readableName.equals(alias, true) } || store.aliases().any { it.second.equals(alias, true) }) {
-                        Toast(3f).label("@client.cert.aliastaken")
-                        return@button
+                        Notify.toast("@client.cert.aliastaken")
+                        return@confirmButtons
                     }
                     store.alias(cert, alias)
                 }
@@ -80,21 +78,19 @@ class TLSKeyDialog : BaseDialog("@client.certs.manage.title") {
             val keyInput = TextField("")
             keyInput.messageText = "@client.cert.word"
             keyInput.setValidator { k -> k.isNotEmpty() }
-            cont.add(keyInput).width(minOf(400f, ClientTheme.availableWidth(60f)))
+            cont.add(keyInput).width(ClientTheme.fitWidth(400f))
 
-            buttons.defaults().size(210f, 64f)
-            buttons.button("@cancel", Icon.cancel, ::hide)
-            buttons.button("@client.importkey", Icon.download) {
+            confirmButtons("@client.importkey", Icon.download) {
                 val cert = try {
                     keyInput.text.replace(" ", "").base64()?.inputStream()?.let { CertificateFactory.getInstance("X509").generateCertificate(it) } as? X509Certificate
                 } catch (e: CertificateException) { null }
                 if (cert == null) {
-                    Vars.ui.showInfoFade("@client.cert.invalid")
-                    return@button
+                    Notify.toast("@client.cert.invalid")
+                    return@confirmButtons
                 }
                 if (cert.readableName.asciiNoSpaces() != cert.readableName) {
-                    Vars.ui.showInfoFade("@client.keyprincipalspaces")  // spaces break the commands
-                    return@button
+                    Notify.toast("@client.keyprincipalspaces")  // spaces break the commands
+                    return@confirmButtons
                 }
 
                 Vars.ui.showConfirm("@client.importkey", cert.readableName) {
@@ -125,7 +121,7 @@ class TLSKeyDialog : BaseDialog("@client.certs.manage.title") {
                     }
                     if (text.asciiNoSpaces() != text) {
                         hide()
-                        Vars.ui.showInfoFade("@client.keyprincipalspaces")
+                        Notify.toast("@client.keyprincipalspaces")
                         return@showTextInput
                     }
 
@@ -145,11 +141,10 @@ class TLSKeyDialog : BaseDialog("@client.certs.manage.title") {
         addCloseButton()
         regenerate()
 
-        cont.pane(keys).grow().maxWidth(CONTENT_WIDTH).scrollX(false)
+        cont.contentPane(keys)
         buttons.button("@client.importkey", Icon.download) { importKey() }
         buttons.button("@client.exportkey", Icon.copy) {
-            Core.app.clipboardText = store.cert()?.encoded?.base64() ?: return@button
-            Toast(3f).add("@copied")
+            Notify.copy(store.cert()?.encoded?.base64() ?: return@button)
         }
 
         keyDown {

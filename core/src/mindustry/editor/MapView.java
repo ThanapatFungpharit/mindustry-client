@@ -11,6 +11,7 @@ import arc.scene.*;
 import arc.scene.event.*;
 import arc.scene.ui.layout.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.graphics.*;
 import mindustry.input.*;
 import mindustry.ui.*;
@@ -320,7 +321,7 @@ public class MapView extends Element implements GestureListener{
             }
         }
 
-        Draw.color(Pal.accent);
+        Draw.color(ClientTheme.rule()); // Client related
         Lines.stroke(Scl.scl(3f));
         Lines.rect(x, y, width, height);
         Draw.reset();

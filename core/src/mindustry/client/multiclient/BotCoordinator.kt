@@ -6,6 +6,7 @@ import arc.math.geom.*
 import arc.struct.*
 import arc.util.*
 import mindustry.Vars.*
+import mindustry.client.utils.*
 import mindustry.entities.*
 import mindustry.entities.units.*
 import mindustry.gen.*
@@ -13,7 +14,6 @@ import mindustry.gen.Unit
 import mindustry.type.*
 import mindustry.world.*
 import mindustry.world.blocks.ConstructBlock.*
-import mindustry.world.blocks.defense.turrets.BaseTurret.*
 
 /**
  * Decides what each bot does. The bots are helpers, in one of two modes. In AUTO (the default) they serve the main player
@@ -34,7 +34,6 @@ object BotCoordinator {
     private const val CELL = 8
     private const val MAX_PLANS = 20
     private const val REFILL_AT = 4
-    private const val THREAT_RANGE = 15f * tilesize
 
     private val timer = Interval()
     private val pool = IntMap<BuildPlan>()
@@ -46,9 +45,6 @@ object BotCoordinator {
     private val claimedCells = IntSet()
     /** Whether the plan the main player is building can make progress now. */
     private var leaderPlanReady = false
-    private val enemies = Seq<Teamc>()
-    private val tmpBuilds = Seq<Building>()
-    private val tmpPos = Vec2()
 
     fun update(bots: Seq<BotPlayer>) {
         // Re-plan at once when the main player starts or stops shooting or building, not at the next tick of the timer
@@ -85,7 +81,7 @@ object BotCoordinator {
         val auto = MultiClient.mode == MultiClient.Mode.AUTO
         val shooting = LeaderIntel.shooting
         // AUTO defends the main player from the enemies threatening them; ASSIST only shoots what the main player shoots
-        if (auto) findEnemies(team, true) else enemies.clear()
+        if (auto) BotTargets.find(team) else BotTargets.clear()
         // Only AUTO mines for the core, with bots that have nothing better to do; ASSIST bots copy the main player's mining
         val items = if (auto) MinePlanner.rankedItems() else Seq()
         val plan = if (auto) planAuto(active, shooting) else planAssist(active, shooting)
@@ -106,7 +102,7 @@ object BotCoordinator {
             }
         }
         // No target means "shoot where the main player shoots"
-        if (shooting || enemies.isEmpty) active.each { it.target = null } else splitTargets(active.select { it.task == BotTask.FIGHT })
+        if (shooting || BotTargets.enemies.isEmpty) active.each { it.target = null } else BotTargets.split(active.select { it.task == BotTask.FIGHT })
         active.each { if (it.task != BotTask.FIGHT) it.target = null }
         splitMining(active, items)
     }
@@ -245,40 +241,6 @@ object BotCoordinator {
     }
 
     /**
-     * Spread the fighters over the enemies: each takes the enemy that costs it the least, counting the distance and how much
-     * firepower is already on that enemy, so the bots don't all shoot one target that one of them could kill alone. A bot
-     * keeps its target while that one isn't already covered by enough firepower, so it doesn't flick between enemies.
-     * Bots only get enemies their weapons can hit.
-     */
-    private fun splitTargets(fighters: Seq<BotPlayer>) {
-        // Seconds of fire each enemy should take to go down: more firepower on it than that is wasted
-        val killTime = 3f
-        val fire = ObjectFloatMap<Teamc>()
-        fun need(e: Teamc) = BotCombat.toughness(e) / killTime
-        fun dps(b: BotPlayer) = b.shadow?.type?.let(BotCombat::dps) ?: 1f
-        val open = Seq<BotPlayer>()
-        for (bot in fighters) {
-            val current = bot.target
-            if (current != null && enemies.contains(current, true) && BotCombat.canHit(bot.shadow!!.type, current) && fire.get(current, 0f) < need(current)) {
-                fire.increment(current, 0f, dps(bot))
-            } else open.add(bot)
-        }
-        for (bot in open) {
-            val s = bot.shadow ?: continue
-            var best: Teamc? = null
-            var bestCost = Float.MAX_VALUE
-            for (e in enemies) {
-                if (!BotCombat.canHit(s.type, e)) continue
-                val covered = fire.get(e, 0f) / need(e)
-                val cost = s.dst(e) / Math.max(s.range(), tilesize.toFloat()) + covered * 2f
-                if (cost < bestCost) { bestCost = cost; best = e }
-            }
-            bot.target = best
-            best?.let { fire.increment(it, 0f, dps(bot)) }
-        }
-    }
-
-    /**
      * Spread the miners over the items the core needs, as evenly as the items allow, most needed first. A miner keeps its
      * item while that item doesn't have more than its share of miners, so a bot changing task doesn't send every other miner
      * on a new trip. Only items with ore the bot can reach safely count.
@@ -331,13 +293,13 @@ object BotCoordinator {
 
         val able = armed.select { b ->
             val type = b.shadow!!.type
-            if (shooting) BotCombat.canJoin(type) else enemies.contains { BotCombat.canHit(type, it) }
+            if (shooting) BotCombat.canJoin(type) else BotTargets.enemies.contains { BotCombat.canHit(type, it) }
         }
-        val fighters = if (shooting || !work) able.size else BotCombat.defenders(able.map { it.shadow!!.type }, enemies)
+        val fighters = if (shooting || !work) able.size else BotCombat.defenders(able.map { it.shadow!!.type }, BotTargets.enemies)
         for (i in 0 until fighters) out.put(able.get(i), BotTask.FIGHT)
 
         // Mine only when the main player is calm, and isn't mining themselves (following bots copy that instead)
-        if (!shooting && enemies.isEmpty && leader.mineTile == null) {
+        if (!shooting && BotTargets.enemies.isEmpty && leader.mineTile == null) {
             val guard = if (active.size >= 3) armed.max { b -> b.shadow!!.type.estimateDps() } else null
             for (bot in active) if (bot !== guard && !out.containsKey(bot)) out.put(bot, BotTask.MINE)
         }
@@ -385,7 +347,7 @@ object BotCoordinator {
         // The one the main player is building isn't in the pool, but bots may help with it
         if (unit.canBuild() && unit.updateBuilding) unit.buildPlan()?.let { leaderPlanReady = isActive(it, team) && BuildReadiness.check(it, team) }
         // Rebuilding is the bots' own initiative, so only AUTO does it, and only near the main player
-        if (MultiClient.mode == MultiClient.Mode.AUTO && Core.settings.getBool("multiclient-rebuild", true)) {
+        if (MultiClient.mode == MultiClient.Mode.AUTO && Core.settings.getBool("multiclient-rebuild")) {
             for (b in team.data().plans) {
                 val key = Point2.pack(b.x.toInt(), b.y.toInt())
                 if (pool.containsKey(key) || !unit.within(b.x * tilesize.toFloat(), b.y * tilesize.toFloat(), LEASH)) continue
@@ -433,40 +395,6 @@ object BotCoordinator {
                 claimed.add(plan.key())
             }
         }
-    }
-
-    /**
-     * Enemies near the main player, the one they aim at first. With [threatsOnly] (AUTO mode), only the ones that can hurt
-     * the main player: armed units close enough to reach them soon, and turrets whose range covers them.
-     */
-    private fun findEnemies(team: mindustry.game.Team, threatsOnly: Boolean) {
-        enemies.clear()
-        val leader = player.unit()
-        if (leader == null || leader.dead) return
-        // Prefer whatever the main player is shooting at
-        val focus = if (player.shooting) tmpPos.set(player.mouseX, player.mouseY) else tmpPos.set(leader.x, leader.y)
-        Units.nearbyEnemies(team, leader.x - THREAT_RANGE, leader.y - THREAT_RANGE, THREAT_RANGE * 2f, THREAT_RANGE * 2f) {
-            if (!it.isValid || !it.targetable(team) || it.inFogTo(team)) return@nearbyEnemies
-            if (threatsOnly && (!it.canShoot() || !it.within(leader, Math.max(it.range(), tilesize * 4f) + LEASH / 2f))) return@nearbyEnemies
-            enemies.add(it)
-        }
-        if (threatsOnly) {
-            // Turrets shooting at the main player, within reach of the bots
-            val air = leader.isFlying
-            for (data in state.teams.present) {
-                if (data.team === team || data.team === mindustry.game.Team.derelict) continue
-                tmpBuilds.clear()
-                data.turretTree?.intersect(leader.x - LEASH, leader.y - LEASH, LEASH * 2f, LEASH * 2f, tmpBuilds)
-                for (b in tmpBuilds) {
-                    if (b !is BaseTurretBuild || !b.canShoot() || b.inFogTo(team)) continue
-                    if (!(if (air) b.targetAir() else b.targetGround()) || !b.within(leader, b.range() + leader.hitSize)) continue
-                    enemies.add(b)
-                }
-            }
-        }
-        // Closest to the focus first
-        enemies.sort { e -> e.dst2(focus) }
-        if (enemies.size > 6) enemies.truncate(6)
     }
 
     fun clear() {

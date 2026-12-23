@@ -5,6 +5,7 @@ import arc.math.geom.Position;
 import arc.struct.Seq;
 import arc.util.Log;
 import mindustry.Vars;
+import mindustry.client.ui.*;
 import mindustry.content.Blocks;
 import mindustry.entities.units.BuildPlan;
 import mindustry.game.Rules;
@@ -224,13 +225,8 @@ public class Internal implements AdminsTools {
         });
     }
 
-    public boolean unusable() {
-        boolean admin = net.client() && !settings.getBool("adminsalways");
-        if (!settings.getBool("adminsenabled")) {
-            ui.showInfoFade(disabled);
-            return true;
-        } else if (admin) ui.showInfoFade(unavailable);
-        return admin;
+    public String denial() {
+        return net.client() ? unavailable : null;
     }
 
     private static void edit(Block floor, Block block, Block overlay, Block building, int x, int y) {

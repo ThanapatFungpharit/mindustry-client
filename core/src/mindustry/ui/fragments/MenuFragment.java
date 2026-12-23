@@ -28,6 +28,8 @@ import static mindustry.gen.Tex.*;
 public class MenuFragment{
     private Table container, submenu;
     private Button currentMenu;
+    /** Client related: distance of the menu from the left edge of the screen. */
+    private static final float menuInset = 40f;
     public MenuRenderer renderer;
     private Seq<MenuButton> customButtons = new Seq<>();
     public Seq<MenuButton> desktopButtons = null;
@@ -44,9 +46,9 @@ public class MenuFragment{
 
         parent.fill((x, y, w, h) -> renderer.render());
 
-        if(ClientTheme.enabled()){ // Client related: dark gradient behind the menu
+        if(ClientTheme.enabled()){ // Client related: the menu stands on a shaded edge of the map
             parent.fill((x, y, w, h) -> {
-                float c0 = Tmp.c1.set(0.04f, 0.05f, 0.08f, 0.85f).toFloatBits(), c1 = Tmp.c2.set(0.04f, 0.05f, 0.08f, 0f).toFloatBits();
+                float c0 = Tmp.c1.set(ClientTheme.surface).a(0.9f).toFloatBits(), c1 = Tmp.c2.set(ClientTheme.surface).a(0f).toFloatBits();
                 float gw = Math.min(w * 0.6f, Scl.scl(900f));
                 Draw.color();
                 Fill.quad(x, y, c0, x + gw, y, c1, x + gw, y + h, c1, x, y + h, c0);
@@ -79,7 +81,7 @@ public class MenuFragment{
         parent.fill(c ->
             c.bottom().left().image(
                     Core.atlas.find("flarogus")
-            ).tooltip("null now includes Flarogus Client and Zxtej's client. Praise the almighty flarogus.")
+            ).tooltip("Null Client now includes Flarogus Client and Zxtej's client. Praise the almighty flarogus.")
             .size(60, 60).pad(5)
         );
 
@@ -111,6 +113,7 @@ public class MenuFragment{
             }}, ui.about::show).size(84, 45).name("info"));
         }else{
             parent.fill(c -> {
+                float utilWidth = ClientTheme.enabled() ? Math.min(262f, ClientTheme.availableWidth(80f) / 4f) : 200f, utilHeight = ClientTheme.enabled() ? 46f : 60f, utilPad = ClientTheme.enabled() ? 2f : 10f; // Client related
                 // Uninstall foo's button
                 c.bottom().right().button("@client.uninstall", Icon.trash, () ->
                     ui.showConfirm("@client.uninstall.title", Core.bundle.get("client.uninstall.body") + (steam ? Core.bundle.get("client.uninstall.body.append.steam") : ""), () -> {
@@ -130,7 +133,7 @@ public class MenuFragment{
                             }, "anuken/mindustry");
                         }
                     })
-                ).size(200, 60).padRight(10);
+                ).size(utilWidth, utilHeight).padRight(utilPad).with(this::styleUtility);
 
                 // Switch to lower major version (v7)
                 c.bottom().right().button("@client.version.swap.v7", Icon.download, () -> {
@@ -143,7 +146,7 @@ public class MenuFragment{
                             becontrol.showUpdateDialog();
                         }
                     }, "mindustry-antigrief/mindustry-client-v7-builds");
-                }).size(200, 60).padRight(10);
+                }).size(utilWidth, utilHeight).padRight(utilPad).with(this::styleUtility);
 
                 // "Switch to (un)stable" button
                 c.button("", Icon.refresh, () -> {
@@ -157,7 +160,7 @@ public class MenuFragment{
                             becontrol.showUpdateDialog();
                         }
                     });
-                }).size(200, 60).padRight(10).update(t -> t.getLabel().setText(Core.settings.getString("updateurl").endsWith("-builds") ? "@client.version.swap.stable" : "@client.version.swap.unstable")).disabled(true); // FINISHME: Re-enable when v7 releases
+                }).size(utilWidth, utilHeight).padRight(utilPad).with(this::styleUtility).update(t -> t.getLabel().setText(Core.settings.getString("updateurl").endsWith("-builds") ? "@client.version.swap.stable" : "@client.version.swap.unstable")).disabled(true); // FINISHME: Re-enable when v7 releases
 
                 // "Check for updates" button
                 c.bottom().right().button("@be.check", Icon.refresh, () -> {
@@ -170,7 +173,7 @@ public class MenuFragment{
                             becontrol.showUpdateDialog();
                         }
                     });
-                }).size(200, 60).name("becheck").update(t -> t.getLabel().setColor(becontrol.isUpdateAvailable() ? Tmp.c1.set(Color.white).lerp(Pal.accent, Mathf.absin(5f, 1f)) : Color.white));
+                }).size(utilWidth, utilHeight).with(this::styleUtility).name("becheck").update(t -> t.getLabel().setColor(becontrol.isUpdateAvailable() ? Tmp.c1.set(Color.white).lerp(Pal.accent, Mathf.absin(5f, 1f)) : Color.white));
             });
         }
 
@@ -182,6 +185,31 @@ public class MenuFragment{
             float logoscl = Scl.scl(1) * logo.scale;
             float logow = Math.min(logo.width * logoscl, Core.graphics.getWidth() - Scl.scl(20));
             float logoh = logow * (float)logo.height / logo.width;
+
+            if(headsMenu()){ // Client related: the logo heads the menu instead of covering the middle of the map
+                Element top = container.find("buttons");
+                float bottom = top instanceof Table t && t.getChildren().any() ? t.getChildren().first().localToStageCoordinates(Tmp.v1.set(0f, t.getChildren().first().getHeight())).y : height / 2f;
+                float left = Core.scene.marginLeft + Scl.scl(menuInset), gap = Scl.scl(18f);
+                var layout = GlyphLayout.obtain();
+                layout.setText(Fonts.outline, versionText);
+                float space = height - bottom - gap * 2f;
+                logow = Math.min(logow, Scl.scl(560f));
+                logoh = logow * (float)logo.height / logo.width;
+                boolean showVersion = space >= layout.height + gap + logoh * 0.5f;
+                if(showVersion) space -= layout.height + gap;
+                if(logoh > space){
+                    logow *= Math.max(space, 0f) / logoh;
+                    logoh = Math.max(space, 0f);
+                }
+                Draw.color();
+                if(logoh > Scl.scl(20f)) Draw.rect(logo, left + logow / 2f, height - gap - logoh / 2f, logow, logoh);
+                if(showVersion){
+                    Fonts.outline.setColor(Color.white);
+                    Fonts.outline.draw(versionText, left, height - gap * 2f - logoh, Align.left);
+                }
+                layout.free();
+                return;
+            }
 
             float fx = (int)(width / 2f);
             float fy = (int)(height - 6 - logoh) + logoh / 2 - (Core.graphics.isPortrait() ? Scl.scl(30f) : 0f);
@@ -195,6 +223,14 @@ public class MenuFragment{
             Fonts.outline.setColor(Color.white);
             Fonts.outline.draw(versionText, fx, fy - logoh/2f - Scl.scl(2f), Align.center);
         }).touchable = Touchable.disabled;
+    }
+
+    /** Client related: maintenance actions are kept quieter than the menu itself. */
+    private void styleUtility(TextButton button){
+        if(!ClientTheme.enabled()) return;
+        button.setStyle(ClientTheme.menuEntry);
+        button.marginLeft(11f);
+        ClientTheme.alignToIcon(button);
     }
 
     private void buildMobile(){
@@ -268,7 +304,12 @@ public class MenuFragment{
 
         staggerIndex = 0;
         container.left();
-        container.add().width(Core.graphics.getWidth()/10f);
+        if(ClientTheme.enabled()){ // Client related: rows carry their own background, so the map stays visible around them
+            background = Styles.none;
+            container.add().width(menuInset);
+        }else{
+            container.add().width(Core.graphics.getWidth()/10f);
+        }
         container.table(background, t -> {
             t.defaults().width(width).height(Core.graphics.getHeight() / Scl.scl(1f) < 600f ? 56f : 70f).pad(1f);
             t.name = "buttons";
@@ -328,6 +369,11 @@ public class MenuFragment{
         }).width(width).growY();
     }
 
+    /** Client related: whether the logo is drawn above the menu rather than centered on the screen. */
+    private boolean headsMenu(){
+        return ClientTheme.enabled() && !mobile;
+    }
+
     private void checkPlay(Runnable run){
         if(!mods.hasContentErrors()){
             run.run();
@@ -357,13 +403,14 @@ public class MenuFragment{
         for(MenuButton b : buttons){
             if(b == null) continue;
             Button[] out = {null};
-            out[0] = t.button(b.text, b.icon, Styles.flatToggleMenut, () -> {
+            out[0] = t.button(b.text, b.icon, ClientTheme.enabled() ? ClientTheme.menuEntry : Styles.flatToggleMenut, () -> {
                 if(currentMenu == out[0]){
                     currentMenu = null;
                     fadeOutMenu();
                 }else{
                     if(b.submenu != null && b.submenu.any()){
                         currentMenu = out[0];
+                        ClientTheme.belt.run(); // Client related
                         submenu.clearChildren();
                         fadeInMenu();
                         //correctly offset the button
@@ -376,7 +423,7 @@ public class MenuFragment{
                         b.runnable.run();
                     }
                 }
-            }).marginLeft(11f).get();
+            }).marginLeft(11f).with(ClientTheme::entry).get();
             if(ClientTheme.enabled() && t != submenu){ // Client related: staggered fade in (top level only)
                 out[0].color.a = 0f;
                 out[0].actions(Actions.delay(0.04f * staggerIndex++), Actions.fadeIn(0.3f, Interp.fade));

@@ -135,7 +135,7 @@ public class AutoDrill {
         if(!initialized) return;
         enabled = !enabled;
         close();
-        new Toast(1).add(bundle.get("client.autodrill") + ": " + bundle.get(enabled ? "mod.enabled" : "mod.disabled"));
+        Notify.toast(bundle.get("client.autodrill") + ": " + bundle.get(enabled ? "mod.enabled" : "mod.disabled"), 1f);
     }
 
     private static void close(){
@@ -171,7 +171,7 @@ public class AutoDrill {
             h.add().growX();
             h.button(Icon.cancel, Styles.clearNonei, AutoDrill::close).size(32f);
         }).growX().row();
-        t.image().color(Pal.accent).height(3f).growX().padTop(4f).padBottom(6f).row();
+        t.image().color(ClientTheme.rule()).height(3f).growX().padTop(4f).padBottom(6f).row();
     }
 
     private static void buildDrillList(Seq<Option> available){
@@ -189,7 +189,7 @@ public class AutoDrill {
                     h.image(selectedTile.floor().uiIcon).size(24f).padRight(6f);
                     h.add(selectedTile.floor().localizedName).color(Pal.accent).left();
                 }else{
-                    h.add("@client.autodrill").color(Pal.accent).left();
+                    h.add("@client.autodrill").color(ClientTheme.heading()).left();
                 }
             }, null);
 
@@ -219,7 +219,7 @@ public class AutoDrill {
             t.defaults().growX();
             header(t, h -> {
                 h.image(o.block.uiIcon).size(24f).padRight(6f);
-                h.add("@client.autodrill.direction").color(Pal.accent).left();
+                h.add("@client.autodrill.direction").color(ClientTheme.heading()).left();
             }, () -> {
                 buildDrillList(available);
                 reposition();
@@ -264,7 +264,7 @@ public class AutoDrill {
             Util.lastCommitted = 0;
             action.run();
             // Obstacles can leave nothing placeable or routable: say so instead of failing silently
-            if(Util.lastCommitted == 0) new Toast(2).add(bundle.get("client.autodrill.nothing"));
+            if(Util.lastCommitted == 0) Notify.toast(bundle.get("client.autodrill.nothing"), 2f);
         }catch(Exception e){
             Log.err("[AutoDrill] Failed to fill with " + block.name, e);
             ui.showException(e);

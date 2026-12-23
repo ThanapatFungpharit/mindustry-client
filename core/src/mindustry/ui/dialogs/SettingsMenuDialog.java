@@ -370,7 +370,7 @@ public class SettingsMenuDialog extends BaseDialog{
         menu.clearChildren();
 
         boolean split = split();
-        TextButtonStyle style = split ? Styles.clearTogglet : Styles.flatt;
+        TextButtonStyle style = split ? ClientTheme.navEntry : Styles.flatt;
 
         float marg = 8f, isize = iconMed;
 
@@ -405,6 +405,7 @@ public class SettingsMenuDialog extends BaseDialog{
             c.row();
             i++;
         }
+        for(var child : menu.getChildren()) if(child instanceof TextButton b) ClientTheme.entry(b); // Client related
     }
 
     void addSettings(){
@@ -413,234 +414,8 @@ public class SettingsMenuDialog extends BaseDialog{
         sound.sliderPref("sfxvol", 100, 0, 100, 1, i -> { mainExecutor.execute(() -> Sounds.load(false)); return i + "%"; });
         sound.sliderPref("ambientvol", 100, 0, 100, 1, i -> { mainExecutor.execute(() -> Sounds.load(false)); return i + "%"; });
 
-        // Client Settings, organized exactly the same as Bundle.properties: text first, sliders second, checked boxes third, unchecked boxes last
-        client.category("antigrief");
-        client.sliderPref("reactorwarningdistance", 40, 0, 101, s -> s == 101 ? "Always" : s == 0 ? "Never" : Integer.toString(s));
-        client.sliderPref("reactorsounddistance", 25, 0, 101, s -> s == 101 ? "Always" : s == 0 ? "Never" : Integer.toString(s));
-        client.sliderPref("incineratorwarningdistance", 5, 0, 101, s -> s == 101 ? "Always" : s == 0 ? "Never" : Integer.toString(s));
-        client.sliderPref("incineratorsounddistance", 3, 0, 101, s -> s == 101 ? "Always" : s == 0 ? "Never" : Integer.toString(s));
-        client.sliderPref("slagwarningdistance", 10, 0, 101, s -> s == 101 ? "Always" : s == 0 ? "Never" : Integer.toString(s));
-        client.sliderPref("slagsounddistance", 5, 0, 101, s -> s == 101 ? "Always" : s == 0 ? "Never" : Integer.toString(s));
-        client.checkPref("clientmodernui", true); // Client related: flat modern theme, applies on restart
-        client.checkPref("breakwarnings", true); // Warnings for removal of certain sandbox stuff (mostly sources)
-        client.checkPref("powersplitwarnings", true); // FINISHME: Add a minimum building requirement and a setting for it
-        client.checkPref("viruswarnings", true, b -> LExecutor.virusWarnings = b);
-        client.checkPref("removecorenukes", false);
-        client.checkPref("griefalerts", true);
-        client.sliderPref("griefalerts-break", 25, 5, 100, 5, String::valueOf);
-        client.sliderPref("griefalerts-power", 8, 1, 50, 1, String::valueOf);
-        client.sliderPref("griefalerts-config", 25, 5, 100, 5, String::valueOf);
-        client.checkPref("seer-enabled", false);
-
-        client.category("chat");
-        client.sliderPref("serverdialoglimit", 3, 1, PopupLimiter.UNLIMITED, s -> s == PopupLimiter.UNLIMITED ? "Unlimited" : String.valueOf(s));
-        client.sliderPref("serverpopuplimit", 10, 1, PopupLimiter.UNLIMITED, s -> s == PopupLimiter.UNLIMITED ? "Unlimited" : String.valueOf(s));
-        client.checkPref("clearchatonleave", true);
-        client.checkPref("logmsgstoconsole", true);
-        client.checkPref("clientjoinleave", true);
-        client.checkPref("showidinjoin", false);
-        client.checkPref("showidinjoinleave", false);
-        client.checkPref("highlightcryptomsg", true);
-        client.checkPref("highlightclientmsg", false);
-        client.checkPref("mentionalert", true);
-        client.checkPref("showclientmsgsendername", true);
-        client.checkPref("displayasuser", true);
-        client.checkPref("showuserid", false);
-        client.checkPref("hideserversbydefault", false); // Inverts behavior of server hiding
-        client.checkPref("enablechatlimit", false);
-        client.sliderPref("shownmessagescount", 10, 1, 25, 1, s -> {
-            ChatFragment.setShownMessages();
-            return String.valueOf(s);
-        });
-
-        client.category("controls");
-        client.checkPref("blockreplace", true);
-        client.checkPref("instantturn", true);
-        client.checkPref("autoboost", false);
-        client.checkPref("autotarget-prefire", true);
-        client.checkPref("autobreakboulders", true);
-        client.checkPref("assumeunstrict", false);
-        client.checkPref("returnonmove", false);
-        client.checkPref("nostrafepenalty", false);
-        client.checkPref("decreasedrift", false);
-        client.sliderPref("multiclient-max", 4, 1, MultiClient.MAX_BOTS, String::valueOf); // Client related: multi-client bots
-        client.checkPref("multiclient-rebuild", true);
-        client.checkPref("multiclient-debug", false);
-        // Client related: auto transfer
-        client.checkPref("autotransfer-fromcores", true, b -> AutoTransfer.loadSettings());
-        client.checkPref("autotransfer-fromcontainers", true, b -> AutoTransfer.loadSettings());
-        client.sliderPref("autotransfer-mincoreitems", 100, 0, 2000, 50, String::valueOf, i -> AutoTransfer.loadSettings());
-        client.sliderPref("autotransfer-mintransfertotal", 10, 1, 100, String::valueOf, i -> AutoTransfer.loadSettings());
-        client.sliderPref("autotransfer-mintransfer", 2, 1, 20, String::valueOf, i -> AutoTransfer.loadSettings());
-        client.sliderPref("autotransfer-satisfiedpercent", 60, 0, 100, 5, i -> i + "%", i -> AutoTransfer.loadSettings());
-        client.sliderPref("autotransfer-transferdelay", 10, 1, 60, i -> Strings.fixed(i / 60f, 2) + "s", i -> AutoTransfer.loadSettings());
-        client.checkPref("autotransfer-drain", false, b -> AutoTransfer.loadSettings());
-        client.checkPref("autotransfer-draintocontainers", false, b -> AutoTransfer.loadSettings());
-        client.checkPref("zerodrift", false);
-        client.checkPref("fastrespawn", false);
-
-        client.category("graphics");
-        client.sliderPref("minzoom", 0, 0, 100, s -> Strings.fixed(Mathf.pow(10, 0.0217f * s) / 100f, 2) + "x");
-        client.sliderPref("weatheropacity", 50, 0, 100, s -> s + "%");
-        client.sliderPref("beamdrillopacity", 100, 0, 100, 1, s -> s + "%");
-        client.sliderPref("junctionview", 0, -1, 1, 1, s -> { Junction.setBaseOffset(s); return s == -1 ? "@client.left" : s == 1 ? "@client.right" : "Do not show"; });
-        client.sliderPref("spawntime", 5, -1, 60, s -> { ClientVars.spawnTime = 60 * s; if (Vars.pathfinder.thread == null) Vars.pathfinder.start(); return s == -1 ? "Solid Line" : s == 0 ? "@off" : String.valueOf(s); });
-        client.sliderPref("traveltime", 10, 0, 60, s -> { ClientVars.travelTime = 60f / s; return s == 0 ? "@off" : String.valueOf(s); });
-        client.sliderPref("formationopacity", 30, 10, 100, 5, s -> { UnitType.formationAlpha = s / 100f; return s + "%"; });
-        client.sliderPref("hitboxopacity", 0, 0, 100, 5, s -> { UnitType.hitboxAlpha = s / 100f; return s == 0 ? "@off" : s + "%"; });
-        client.sliderPref("transferrangeopacity", 0, 0, 100, 5, s -> s == 0 ? "@off" : s + "%");
-        client.checkPref("tilehud", true);
-        client.checkPref("lighting", true);
-        client.checkPref("placementfragmentsearch", true);
-        client.checkPref("junctionflowratedirection", false, s -> Junction.flowRateByDirection = s);
-        client.checkPref("drawwrecks", true);
-        client.checkPref("drawallitems", true, i -> UnitType.drawAllItems = i);
-        client.checkPref("drawpath", true);
-        client.checkPref("selectionsizeoncursor", true);
-        client.checkPref("drawselectionvanilla", false);
-        client.checkPref("drawcursors", false);
-        client.checkPref("drawdisplayborder", false);
-        client.checkPref("tracelogicunits", false);
-        client.checkPref("enemyunitranges", false);
-        client.checkPref("allyunitranges", false);
-        client.checkPref("highlightselectedgraph", true, i -> content.blocks().<BeamNode>each(b -> b instanceof BeamNode, b -> b.configurable = i));
-        client.checkPref("highlighthoveredgraph", false);
-        client.checkPref("mobileui", false, i -> mobile = !mobile);
-        client.checkPref("showreactors", false);
-        client.checkPref("showdomes", false);
-        client.checkPref("allowinvturrets", true);
-        client.checkPref("showtoasts", true);
-        client.checkPref("unloaderview", false, i -> Unloader.drawUnloaderItems = i);
-        client.checkPref("customnullunloader", false, i -> Unloader.customNullLoader = i);
-        int[] lastCursednessLevelI = {Core.settings.getInt("cursednesslevel", 0)};
-        client.sliderPref("cursednesslevel", 1, 0, 4, s -> CursednessLevel.fromInteger(s).name(), s -> {
-            if(Vars.ui.menufrag.renderer != null && Vars.state.isMenu() && s != lastCursednessLevelI[0]){
-                Vars.ui.menufrag.renderer.refresh();
-                lastCursednessLevelI[0] = s;
-            }
-        });
-        client.checkPref("logiclinkorder", false);
-        client.checkPref("showcutscenes", true);
-        client.checkPref("powerinfo", true);
-        client.checkPref("activemodesdisplay", true);
-        client.checkPref("useiconslogs", false);
-        client.checkPref("colorizelogs", false);
-        client.checkPref("showmassdriverdistance", false);
-        client.checkPref("blockhpbars", true);
-        client.checkPref("aimcursor", true);
-        client.checkPref("overloadalarm", true);
-        client.checkPref("overloadalarm-notify", true);
-        client.sliderPref("overloadalarm-delay", 5, 1, 30, 1, s -> s + "s");
-        client.checkPref("deathmarker", true);
-        client.checkPref("deathreport", true);
-        client.checkPref("starvation", true);
-        client.checkPref("starvation-notify", false);
-        client.sliderPref("starvation-delay", 10, 1, 60, 1, s -> s + "s");
-        client.checkPref("coreforecast", true);
-        client.checkPref("queueforecast", true);
-        client.checkPref("ammooverlay", true);
-        client.sliderPref("ammooverlay-threshold", 25, 5, 70, 5, s -> s + "%");
-        client.checkPref("wavewarnings", true);
-        client.sliderPref("wavewarnings-ahead", 10, 1, 30, 1, String::valueOf);
-        client.checkPref("schematiccheck", true);
-        client.checkPref("alwaysfullnumbers", false);
-        client.checkPref("enableunderwaterenv", true);
-        client.checkPref("alwaysshowteams", false);
-        client.checkPref("playerliststyle", true);
-
-        client.category("autodrill");
-        client.sliderPref("autodrill-mechanical-max-tiles", 200, 25, 500, 25, String::valueOf);
-        client.sliderPref("autodrill-mechanical-min-ores", 1, 1, 4, 1, String::valueOf);
-        client.sliderPref("autodrill-pneumatic-max-tiles", 150, 25, 500, 25, String::valueOf);
-        client.sliderPref("autodrill-pneumatic-min-ores", 2, 1, 4, 1, String::valueOf);
-        client.sliderPref("autodrill-laser-max-tiles", 100, 25, 500, 25, String::valueOf);
-        client.sliderPref("autodrill-laser-min-ores", 5, 1, 9, 1, String::valueOf);
-        client.sliderPref("autodrill-airblast-max-tiles", 100, 25, 500, 25, String::valueOf);
-        client.sliderPref("autodrill-airblast-min-ores", 9, 1, 16, 1, String::valueOf);
-        client.sliderPref("autodrill-optimization-quality", 2, 1, 10, 1, String::valueOf);
-        client.checkPref("autodrill-place-water-extractors", true);
-        client.checkPref("autodrill-multiple-outlets", true);
-        client.checkPref("autodrill-link-existing-bridges", false);
-        client.sliderPref("autodrill-tile-max-tiles", 300, 25, 1000, 25, String::valueOf);
-        client.sliderPref("autodrill-tile-min-efficiency", 50, 0, 100, 5, i -> i + "%");
-        client.checkPref("autodrill-tile-power-nodes", true);
-
-        client.category("mindcode");
-        client.checkPref("mindcode-autocomplete", true);
-        client.checkPref("mindcode-autoopen", true);
-        client.sliderPref("mindcode-tabsize", 4, 2, 8, 1, String::valueOf);
-
-        client.category("scheme");
-        client.checkPref("schemetools", true);
-
-        client.category("misc");
-        client.updatePref();
-        client.textPref("keybind1shiftcommand", "");
-        client.textPref("keybind1ctrlcommand", "");
-        client.textPref("keybind1altcommand", "");
-        client.textPref("keybind1command", "");
-        client.sliderPref("minepathcap", 5000, -100, 5000, 100, s -> s == 0 ? "Unlimited" : s == -100 ? "Never" : String.valueOf(s));
-        client.sliderPref("defaultbuildpathradius", 0, 0, 250, 5, s -> s == 0 ? "Unlimited" : String.valueOf(s));
-        client.sliderPref("modautoupdate", 1, 0, 2, s -> s == 0 ? "@off" : s == 1 ? "In Background" : "Restart Game");
-        client.sliderPref("processorstatementscale", 80, 10, 100, 1, s -> String.format("%.2fx", s/100f)); // This is the most scuffed setting you have ever seen
-        client.sliderPref("automapvote", 0, 0, 4, s -> s == 0 ? "Never" : s == 4 ? "Random vote" : "Always " + new String[]{"downvote", "novote", "upvote"}[--s]);
-        client.sliderPref("pingexecutorthreads", OS.isWindows && !OS.is64Bit ? 5 : 65, 5, 105, 5, s -> s > 100 ? "Unlimited" : String.valueOf(s));
-        client.sliderPref("maxschematicslisted", 300, 0, 3000, 150, s -> s == 0 ? "Unlimited" : String.valueOf(s));
-        client.textPref("defaultbuildpathargs", "self"); // Keep it to just self. Skill issue players going afk make this too problematic otherwise. FINISHME: Add an afk detection system and revert this once we can reliably detect afk players and allow others to stop their pathing
-        client.textPref("defaultminepathargs", "all");
-        client.textPref("gamejointext", "");
-        client.textPref("gamewintext", "");
-        client.textPref("gamelosetext", "");
-        client.checkPref("autoupdate", true, i -> becontrol.checkUpdates = i);
-        client.checkPref("discordrpc", true, i -> platform.toggleDiscord(i));
-        client.checkPref("confirmexit", true, i -> Vars.confirmExit = i);
-        client.checkPref("pathnav", true);
-        client.checkPref("nyduspadpatch", true);
-        client.checkPref("forceallowschematics", true);
-        client.checkPref("blockfishannoyances", true, i -> Fish.blockAnnoyances = i);
-        client.checkPref("autorestart", true);
-        client.checkPref("realautorestart", true);
-        client.checkPref("onjoinfixcode", true);
-        client.checkPref("downloadmusic", true);
-        client.checkPref("downloadsound", true);
-        client.checkPref("schematicmenuexporttags", true);
-        client.checkPref("schematicbrowserimporttags", true);
-        client.checkPref("schematicuicarryover", false);
-        client.checkPref("uselocalizedname", true);
-        client.checkPref("hidebannedblocks", false);
-        client.checkPref("allowjoinany", false);
-        client.checkPref("debug", false, i -> Log.level = i ? Log.LogLevel.debug : Log.LogLevel.info); // Sets the log level to debug
-        if (steam) client.checkPref("unlockallachievements", false, i -> { Structs.each(Achievement::complete, Achievement.all); Core.settings.remove("unlockallachievements"); });
-        client.checkPref("automega", false, i -> ui.unitPicker.type = i ? UnitTypes.mega : ui.unitPicker.type);
-        client.checkPref("processorconfigs", false);
-        client.checkPref("attemwarfare", false);
-        client.checkPref("removeatteminsteadoffixing", false);
-        client.checkPref("circleassist", false);
-        client.checkPref("ignoremodminversion", false);
-        client.checkPref("betterenemyblocktapping", false);
-        client.checkPref("autoohno", false);
-        client.checkPref("client-experimentals", false);
-
-        if (settings.getBool("client-experimentals") || OS.hasProp("policone")) {
-            client.category("experimental");
-            client.checkPref("trackcoreitems", false, i -> CoreItemsDisplay.trackItems = i && !net.server());
-            client.checkPref("modiconloadingoptimization", false);
-
-            client.checkPref("seer-warnings", false);
-            client.checkPref("seer-scoring", false);
-            client.checkPref("seer-autokick", false);
-            client.sliderPref("seer-warnthreshold", 10, 0, 50, String::valueOf);
-            client.sliderPref("seer-autokickthreshold", 20, 0, 50, String::valueOf);
-            client.sliderPref("seer-scoredecayinterval", 1, 0, 10, i -> i * 30 + "s");
-            client.sliderPref("seer-scoredecay", 5, 0, 20, String::valueOf);
-            client.sliderPref("seer-reactorscore", 8, 0, 10, String::valueOf);
-            client.sliderPref("seer-reactordistance", 5, 0, 20, String::valueOf);
-            client.sliderPref("seer-configscore", 3, 0, 50, i -> String.valueOf(i / 5f)); // 0.60
-            client.sliderPref("seer-configdistance", 20, 0, 100, String::valueOf);
-            client.sliderPref("seer-proclinkthreshold", 20, 0, 80, String::valueOf);
-            client.sliderPref("seer-proclinkscore", 10, 0, 50, String::valueOf);
-        }
-        // End Client Settings
+        // Every client setting, with its default, is defined in ClientSettings
+        ClientSettings.build(client);
 
         game.sliderPref("saveinterval", 60, 10, 5 * 120, 10, i -> Core.bundle.format("setting.seconds", i));
         game.checkPref("autotarget", false);
@@ -851,8 +626,7 @@ public class SettingsMenuDialog extends BaseDialog{
 
 
         // Start Moderation Settings
-        moderation.checkPref("modenabled", true, b -> Client.INSTANCE.setLeaves(b ? new Moderation() : null));
-        moderation.sliderPref("leavecount", 100, 5, 1000, 10, String::valueOf);
+        ClientSettings.buildModeration(moderation);
         // End Moderation Settings
 
         dev.checkPref("console", false, val -> {
@@ -1343,19 +1117,19 @@ public class SettingsMenuDialog extends BaseDialog{
                     arrowButton[0].getStyle().imageUp = collapser.isCollapsed() ? Icon.downOpen : Icon.upOpen;
                 };
                 table.table(t -> {
-                    t.add(title).center().growX().color(Pal.accent).get().clicked(onClicked);
+                    t.add(title).center().growX().color(ClientTheme.heading()).get().clicked(onClicked);
                     (arrowButton[0] = t.button(Icon.downOpen, style, onClicked).size(10f).right().padRight(10f).get())
                         .getStyle().imageUp = collapser.isCollapsed() ? Icon.downOpen : Icon.upOpen;
                 }).growX();
                 table.row();
-                table.image(Tex.whiteui, Pal.accent).growX().height(3f).padTop(4f).padBottom(4f);
+                table.image(Tex.whiteui, ClientTheme.rule()).growX().height(3f).padTop(4f).padBottom(4f);
                 table.row();
                 table.add(collapser).left();
                 table.row();
             }
         }
 
-        private void updatePref(){
+        public void updatePref(){
             settings.defaults("updateurl", "mindustry-antigrief/mindustry-client-v8-builds");
             if (!Version.updateUrl.isEmpty()) settings.put("updateurl", Version.updateUrl); // overwrites updateurl on every boot, shouldn't be a real issue
             pref(new Setting("updateurl") {

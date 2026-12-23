@@ -115,7 +115,7 @@ public class MindcodeCodeEditor extends TextField{
     public MindcodeCodeEditor(){
         super("", Styles.defaultField);
         clearListeners(); // drop TextField's own click/key handling, ours replaces it
-        buffer.setTabSize(Core.settings.getInt("mindcode-tabsize", 4));
+        buffer.setTabSize(Core.settings.getInt("mindcode-tabsize"));
         setupPopup();
         setupInput();
     }
@@ -410,7 +410,7 @@ public class MindcodeCodeEditor extends TextField{
                 onBufferMutated();
                 scheduleAnalysis();
 
-                if(Core.settings.getBool("mindcode-autocomplete", true)){
+                if(Core.settings.getBool("mindcode-autocomplete")){
                     if(Character.isLetterOrDigit(character) || character == '_' || character == '@' || character == '.' || character == '#'){
                         triggerCompletion();
                     }else if(completionOpen){

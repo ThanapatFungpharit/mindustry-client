@@ -85,9 +85,9 @@ object LeaderIntel {
         changed = shooting != wasShooting || building != wasBuilding || buildPaused != wasPaused || planCount < oldCount
 
         // Read once here instead of by every bot every frame
-        spacing = 8f * Math.max(Core.settings.getFloat("assistdistance", 5f), 2f)
+        spacing = 8f * Math.max(Core.settings.getFloat("assistdistance"), 2f)
         if (Core.settings.getBool("circleassist")) {
-            theta = (theta + arc.util.Time.delta / 60f * Core.settings.getFloat("circleassistspeed", 0f) * 360f) % 360f
+            theta = (theta + arc.util.Time.delta / 60f * Core.settings.getFloat("circleassistspeed") * 360f) % 360f
         }
     }
 

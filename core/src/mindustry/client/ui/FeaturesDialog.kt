@@ -36,7 +36,7 @@ object FeaturesDialog : BaseDialog("@client.features") {
 
         list = Table().top()
         rebuild(raw)
-        cont.pane(list).grow().maxWidth(CONTENT_WIDTH).scrollX(false)
+        cont.contentPane(list)
         addCloseButton()
 
         return super.show()

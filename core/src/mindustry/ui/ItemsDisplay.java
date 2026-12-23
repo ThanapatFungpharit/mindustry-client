@@ -1,11 +1,13 @@
 package mindustry.ui;
 
+import arc.*;
 import arc.graphics.*;
 import arc.math.*;
 import arc.scene.actions.*;
 import arc.scene.ui.*;
 import arc.scene.ui.layout.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.core.*;
 import mindustry.gen.*;
 import mindustry.graphics.*;
@@ -57,7 +59,7 @@ public class ItemsDisplay extends Table{
 
             col.setCollapsed(collapsed, false);
 
-            c.button("@globalitems", Icon.downOpen, Styles.flatTogglet, col::toggle).update(t -> {
+            c.button(ClientTheme.enabled() ? Strings.stripColors(Core.bundle.get("globalitems")) : "@globalitems", Icon.downOpen, Styles.flatTogglet, col::toggle).update(t -> {
                 t.setChecked(col.isCollapsed());
                 collapsed = col.isCollapsed();
                 ((Image)t.getChildren().get(1)).setDrawable(col.isCollapsed() ? Icon.upOpen : Icon.downOpen);

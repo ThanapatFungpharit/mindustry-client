@@ -72,7 +72,7 @@ public class PausedDialog extends BaseDialog{
                     .visible(() -> net.server()).center().colspan(2).fillX().padBottom(10f).padTop(-60f).row();
             }
 
-            float dw = 230f;
+            float dw = ClientTheme.enabled() ? 280f : 230f; // Client related
             cont.defaults().width(dw).height(55).pad(5f);
 
             boolean showObjective = state.rules.sector != null && state.rules.sector.preset != null && state.rules.sector.preset.description != null;
@@ -126,6 +126,8 @@ public class PausedDialog extends BaseDialog{
 
             cont.row();
             cont.button("@client.identity.title", Icon.players, IdentityDialog.INSTANCE::show).colspan(2).width(dw * 2 + 10f).tooltip("@client.identity.description");
+
+            for(var child : cont.getChildren()) if(child instanceof TextButton b) ClientTheme.alignToIcon(b); // Client related
 
 
         }else{

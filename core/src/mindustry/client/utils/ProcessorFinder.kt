@@ -4,6 +4,7 @@ import arc.*
 import arc.struct.*
 import mindustry.Vars.*
 import mindustry.client.navigation.*
+import mindustry.client.ui.*
 import mindustry.gen.*
 import mindustry.graphics.*
 import mindustry.world.blocks.logic.*
@@ -69,7 +70,7 @@ object ProcessorFinder {
         for (build in highlighted) {
             sb.append(String.format("(%d, %d), ", (build.x / 8).toInt(), (build.y / 8).toInt()))
         }
-        ui.chatfrag.addMsg(sb.toString()).findCoords()
+        Notify.chat(sb.toString())
     }
 
     fun clear() {

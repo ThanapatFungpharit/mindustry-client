@@ -4,6 +4,7 @@ import arc.math.Mathf;
 import arc.math.geom.Position;
 import arc.struct.Seq;
 import arc.util.Strings;
+import mindustry.client.ui.*;
 import mindustry.entities.units.BuildPlan;
 import mindustry.game.Rules;
 import mindustry.game.Team;
@@ -179,16 +180,7 @@ public class SlashJs implements AdminsTools {
 
     public void flush(Seq<BuildPlan> plans) {
         if (unusable()) return;
-        ui.showInfoFade("@admins.notsupported");
-    }
-
-    public boolean unusable() {
-        boolean admin = !player.admin && !settings.getBool("adminsalways");
-        if (!settings.getBool("adminsenabled")) {
-            ui.showInfoFade(disabled);
-            return true;
-        } else if (admin) ui.showInfoFade("@admins.notanadmin");
-        return admin;
+        Notify.toast("@admins.notsupported");
     }
 
     private static void send(String command, Object... args) {

@@ -71,7 +71,7 @@ abstract class BackgroundTask<T>(val longTaskDuration: Int = 0, @JvmField val un
         private var lastLongRunningTask = 0L
         private var start = 0L
 
-        fun update(budgetMillis: Int = Core.settings.getInt("maxsyncbackgroundtaskduration", 15)) {
+        fun update(budgetMillis: Int = Core.settings.getInt("maxsyncbackgroundtaskduration")) {
             start = Time.millis()
             val end = start + budgetMillis
             var longTask: BackgroundTask<*>? = null

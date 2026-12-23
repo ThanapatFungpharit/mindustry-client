@@ -32,15 +32,13 @@ object SchematicCheck {
     ) {
         fun lines(): Seq<String> {
             val out = Seq<String>()
-            if (banned.any()) out.add(Core.bundle.format("client.schematiccheck.banned", banned.joinToString { name(it) }))
-            if (missing.any()) out.add(Core.bundle.format("client.schematiccheck.missing", missing.joinToString(" ") { "${it.amount} ${name(it.item)}" }))
+            if (banned.any()) out.add(Core.bundle.format("client.schematiccheck.banned", banned.joinToString { it.icon }))
+            if (missing.any()) out.add(Core.bundle.format("client.schematiccheck.missing", missing.joinToString(" ") { "${it.amount} ${it.item.icon}" }))
             if (usesPower && power < -0.01f) out.add(Core.bundle.format("client.schematiccheck.power", Strings.autoFixed(-power, 1)))
-            if (inputs.any()) out.add(Core.bundle.format("client.schematiccheck.inputs", inputs.joinToString { name(it) }))
+            if (inputs.any()) out.add(Core.bundle.format("client.schematiccheck.inputs", inputs.joinToString { it.icon }))
             return out
         }
     }
-
-    private fun name(c: UnlockableContent) = if (c.hasEmoji()) c.emoji() else c.localizedName
 
     private fun <T> Seq<T>.joinToString(separator: String = ", ", transform: (T) -> String) = this.toList().joinToString(separator, transform = transform)
 
@@ -102,7 +100,7 @@ object SchematicCheck {
     @JvmStatic
     fun build(table: Table, schematic: Schematic) {
         val result = analyze(schematic)
-        if (result.banned.any() && state.isGame) table.add(Core.bundle.format("client.schematiccheck.banned", result.banned.joinToString { name(it) })).pad(4f).row()
-        if (result.inputs.any()) table.add(Core.bundle.format("client.schematiccheck.inputs", result.inputs.joinToString { name(it) })).color(Color.lightGray).pad(4f).row()
+        if (result.banned.any() && state.isGame) table.add(Core.bundle.format("client.schematiccheck.banned", result.banned.joinToString { it.icon })).pad(4f).row()
+        if (result.inputs.any()) table.add(Core.bundle.format("client.schematiccheck.inputs", result.inputs.joinToString { it.icon })).color(Color.lightGray).pad(4f).row()
     }
 }

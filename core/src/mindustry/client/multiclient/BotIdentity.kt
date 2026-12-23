@@ -9,7 +9,7 @@ class BotIdentity(@JvmField val slot: Int, @JvmField val name: String, @JvmField
 object BotIdentityStore {
     fun get(slot: Int): BotIdentity {
         val profile = IdentityManager.botProfile(slot)
-        val prefix = Core.settings.getString("multiclient-prefix", "Helper").ifBlank { "Helper" }
+        val prefix = Core.settings.getString("multiclient-prefix").ifBlank { "Helper" }
         return BotIdentity(slot, "$prefix${slot + 1}", profile.uuid, profile.usids.get(IdentityManager.BOT_USID))
     }
 }

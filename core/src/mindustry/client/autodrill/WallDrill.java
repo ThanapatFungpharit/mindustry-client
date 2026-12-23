@@ -221,7 +221,7 @@ public class WallDrill {
 
         // Use mechanical drill settings as base, with 0.25x multiplier for wall tiles
         // Default to 200 if setting not found
-        int baseSetting = Core.settings.getInt("autodrill-mechanical-max-tiles", 200);
+        int baseSetting = Core.settings.getInt("autodrill-mechanical-max-tiles");
         int maxTiles = (int) (baseSetting * 0.25f);
 
         while (!queue.isEmpty() && tiles.size < maxTiles) {

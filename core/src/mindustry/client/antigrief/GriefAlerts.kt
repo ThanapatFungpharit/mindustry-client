@@ -20,8 +20,8 @@ import mindustry.world.blocks.power.*
  * offers to undo it right from the alert.
  */
 object GriefAlerts {
-    enum class Kind(val setting: String, val default: Int) {
-        BREAK("griefalerts-break", 25), POWER("griefalerts-power", 8), CONFIG("griefalerts-config", 25)
+    enum class Kind(val setting: String) {
+        BREAK("griefalerts-break"), POWER("griefalerts-power"), CONFIG("griefalerts-config")
     }
 
     const val WINDOW_MS = 10_000L
@@ -53,7 +53,7 @@ object GriefAlerts {
 
     private class Activity {
         val counts = Array(Kind.entries.size) { SlidingCount(WINDOW_MS) }
-        val alerted = LongArray(Kind.entries.size)
+        val cooldowns = Array(Kind.entries.size) { Cooldown(COOLDOWN_MS) }
         /** The building configured last: dragging one slider around isn't mass configuring */
         var lastConfig = -1
     }
@@ -106,10 +106,9 @@ object GriefAlerts {
     private fun count(by: Player, kind: Kind, amount: Int, tile: Tile) {
         val data = of(by)
         val total = data.counts[kind.ordinal].add(Time.millis(), amount)
-        if (total < Core.settings.getInt(kind.setting, kind.default)) return
+        if (total < Core.settings.getInt(kind.setting)) return
         data.counts[kind.ordinal].clear()
-        if (Time.timeSinceMillis(data.alerted[kind.ordinal]) < COOLDOWN_MS) return
-        data.alerted[kind.ordinal] = Time.millis()
+        if (!data.cooldowns[kind.ordinal].ready()) return
         Seer.record(by, "mass" + kind.name.lowercase(), 5f, tile.x.toInt(), tile.y.toInt())
         alert(by, kind, total, tile.x.toInt(), tile.y.toInt())
     }
@@ -118,14 +117,14 @@ object GriefAlerts {
         val text = Core.bundle.format("client.griefalert." + kind.name.lowercase(), by.coloredName(), total, x, y)
         val id = by.id
         val name = by.plainName()
-        ui.chatfrag.addMsg(text).findCoords().addButton(name) { Spectate.spectate(by) }
-        Sounds.uiNotify.play(Core.settings.getInt("sfxvol") / 100f)
-        Toast(TOAST_SECONDS).apply {
+        Notify.chat(text).addButton(name) { Spectate.spectate(by) }
+        Notify.sound()
+        Toast(TOAST_SECONDS).hudOnly().apply {
             add(text).style(Styles.outlineLabel).pad(6f).colspan(3).row()
             defaults().size(150f, 44f).pad(4f)
             button("@client.griefalert.undo", Icon.undoSmall) { if (SeerDialog.undoAll(id)) setFadeAfter(0f) }
             button("@client.griefalert.look", Icon.eyeSmall) { SeerDialog.jump(x, y) }
-            button("@client.griefalert.copy", Icon.copySmall) { Core.app.clipboardText = id.toString() }
+            button("@client.griefalert.copy", Icon.copySmall) { Notify.copy(id.toString()) }
         }
     }
 }

@@ -23,7 +23,7 @@ object SeerDialog : BaseDialog("@client.seer.title") {
     init {
         val search = cont.searchBar { query = it; rebuild() }
         cont.add("@client.seer.copyhint").color(ClientTheme.muted).padBottom(8f).row()
-        cont.pane(list).grow().maxWidth(CONTENT_WIDTH).scrollX(false)
+        cont.contentPane(list)
 
         addCloseButton()
         buttons.button("@settings", Icon.settings) {
@@ -65,7 +65,7 @@ object SeerDialog : BaseDialog("@client.seer.title") {
     fun showTimeline(data: Seer.PlayerData) {
         dialog(Core.bundle.format("client.seer.timeline", data.lastInstance.name)) {
             cont.add(Core.bundle.format("client.seer.summary", data.id, Strings.autoFixed(data.score, 1))).color(ClientTheme.muted).padBottom(8f).row()
-            cont.pane { t ->
+            cont.contentPane(Table().also { t ->
                 t.top()
                 if (data.events.isEmpty) t.emptyState("@client.seer.noevents")
                 for (i in data.events.size - 1 downTo 0) {
@@ -80,9 +80,9 @@ object SeerDialog : BaseDialog("@client.seer.title") {
                         c.button("(${event.x}, ${event.y})", Icon.eyeSmall, Styles.cleart) { jump(event.x, event.y); hide() }.size(160f, 40f)
                     }.row()
                 }
-            }.grow().maxWidth(CONTENT_WIDTH).scrollX(false).row()
+            }).row()
             addCloseButton()
-            buttons.button("@client.seer.copyid", Icon.copy) { Core.app.clipboardText = data.id.toString() }
+            buttons.button("@client.seer.copyid", Icon.copy) { Notify.copy(data.id.toString()) }
             buttons.button("@client.seer.undo", Icon.undo) {
                 if (undoAll(data.id)) hide()
             }.disabled { Vars.player.dead() }

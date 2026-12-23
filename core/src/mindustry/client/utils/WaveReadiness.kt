@@ -7,6 +7,7 @@ import arc.struct.*
 import arc.util.*
 import mindustry.Vars.*
 import mindustry.ai.*
+import mindustry.client.ui.*
 import mindustry.core.*
 import mindustry.entities.*
 import mindustry.game.EventType.*
@@ -41,13 +42,18 @@ object WaveReadiness {
     /** Distance between the points of a route. */
     private const val STEP = tilesize * 2f
     private const val INTERVAL = 10 * 60f
+    /** Nanoseconds per frame spent on the regular check. */
+    private const val STEP_BUDGET = 300_000L
 
     private val timer = Interval()
     private val warned = HashSet<Triple<Int, Int, Gap>>()
     private var current: Warning? = null
+    /** The check that is in progress, and the warnings it has found so far. */
+    private var job: Iterator<Report?>? = null
+    private val found = Seq<Warning>()
 
     fun init() {
-        Events.on(WorldLoadEvent::class.java) { warned.clear(); current = null }
+        Events.on(WorldLoadEvent::class.java) { warned.clear(); current = null; job = null }
     }
 
     private fun applies() = state.isGame && player != null && state.rules.waves && state.rules.spawns.any() &&
@@ -94,10 +100,13 @@ object WaveReadiness {
         return sum
     }
 
-    private fun guns(): Seq<Gun> {
+    private suspend fun SequenceScope<Report?>.guns(): Seq<Gun> {
         val out = Seq<Gun>()
-        for (b in player.team().data().buildings) {
-            if (b !is BaseTurret.BaseTurretBuild) continue
+        val buildings = player.team().data().buildings.copy() // The original can change between steps
+        for (i in 0 until buildings.size) {
+            if (i % 256 == 255) yield(null)
+            val b = buildings[i] as? BaseTurret.BaseTurretBuild ?: continue
+            if (!b.isValid) continue
             val dps = b.estimateDps()
             if (dps <= 0f || dps.isNaN()) continue
             val bullet = (b as? Turret.TurretBuild)?.peekAmmo()
@@ -106,12 +115,11 @@ object WaveReadiness {
         return out
     }
 
-    private fun routes(costTypes: IntSet): Seq<Route> {
+    private suspend fun SequenceScope<Report?>.routes(costTypes: IntSeq): Seq<Route> {
         val out = Seq<Route>()
-        val spawns = spawner.spawns
-        val iterator = costTypes.iterator()
-        while (iterator.hasNext) {
-            val cost = iterator.next()
+        val spawns = spawner.spawns.copy()
+        for (c in 0 until costTypes.size) {
+            val cost = costTypes[c]
             var index = 0
             if (cost == Pathfinder.costNone) spawner.eachFlyerSpawn { x, y ->
                 val i = index++
@@ -120,11 +128,16 @@ object WaveReadiness {
                 val steps = Math.max(Mathf.ceil(Mathf.dst(x, y, target.x, target.y) / STEP), 1)
                 for (s in 0..steps) points.add(Mathf.lerp(x, target.x, s / steps.toFloat()), Mathf.lerp(y, target.y, s / steps.toFloat()))
                 out.add(Route(if (i < spawns.size) spawns[i].pos() else -1, i >= spawns.size, cost, points))
-            } else spawner.eachGroundSpawn { x, y ->
-                val i = index++
-                val tile = world.tile(x, y) ?: return@eachGroundSpawn
-                groundRoute(tile, cost)?.let { out.add(Route(tile.pos(), i >= spawns.size, cost, it)) }
+            } else {
+                val starts = Seq<mindustry.world.Tile?>()
+                spawner.eachGroundSpawn { x, y -> starts.add(world.tile(x, y)) }
+                for (i in 0 until starts.size) {
+                    val tile = starts[i] ?: continue
+                    groundRoute(tile, cost)?.let { out.add(Route(tile.pos(), i >= spawns.size, cost, it)) }
+                    yield(null)
+                }
             }
+            yield(null)
         }
         return out
     }
@@ -150,14 +163,23 @@ object WaveReadiness {
     /** Checks the next [count] waves. */
     fun analyze(count: Int): Seq<Report> {
         val out = Seq<Report>()
-        if (!applies()) return out
+        if (applies()) for (report in analysis(count)) if (report != null) out.add(report)
+        return out
+    }
+
+    /** [analyze] in small steps, so that it can be spread over several frames: null is a step without a finished report. */
+    private fun analysis(count: Int) = sequence<Report?> {
         val first = Math.max(state.wave, 1)
         val waves = (first until first + count).map { it to threats(it) }
-        val costs = IntSet()
-        for ((_, threats) in waves) for (t in threats) costs.add(t.type.flowfieldPathType)
+        val costs = IntSeq()
+        for ((_, threats) in waves) for (t in threats) costs.addUnique(t.type.flowfieldPathType)
         val routes = routes(costs)
         val guns = guns()
-        val exposures = Array(routes.size) { r -> FloatArray(guns.size) { exposure(routes[r].points, guns[it]) } }
+        val exposures = Array(routes.size) { FloatArray(guns.size) }
+        for (r in 0 until routes.size) for (g in 0 until guns.size) {
+            exposures[r][g] = exposure(routes[r].points, guns[g])
+            if (g % 16 == 15) yield(null)
+        }
         for ((wave, threats) in waves) {
             val warnings = Seq<Warning>()
             var worst = 0f
@@ -170,24 +192,33 @@ object WaveReadiness {
                 worst = Math.max(worst, load)
                 if (load > 1f) warnings.add(Warning(wave, route, if (!load.isInfinite()) Gap.WEAK else if (route.flying) Gap.NO_AIR else Gap.NO_GROUND, load))
             }
-            out.add(Report(wave, threats, worst, warnings))
+            yield(Report(wave, threats, worst, warnings))
         }
-        return out
     }
 
     fun update() {
         if (!Core.settings.getBool("wavewarnings") || !applies() || state.rules.pvp) {
             current = null
+            job = null
             return
         }
-        if (!timer.get(INTERVAL)) return
-        val found = analyze(Core.settings.getInt("wavewarnings-ahead", 10)).flatMap { it.warnings }
-        current = found.firstOrNull()
+        val steps = job ?: run {
+            if (!timer.get(INTERVAL)) return
+            found.clear()
+            analysis(Core.settings.getInt("wavewarnings-ahead")).iterator().also { job = it }
+        }
+        val start = Time.nanos()
+        while (steps.hasNext()) {
+            steps.next()?.let { found.addAll(it.warnings) }
+            if (Time.timeSinceNanos(start) > STEP_BUDGET) return // Continue next frame
+        }
+        job = null
+        current = if (found.isEmpty) null else found.first()
         val keys = found.map { it.key }.toSet()
         warned.retainAll(keys) // A gap that was closed and opens again is worth another warning
         val new = found.firstOrNull { it.key !in warned } ?: return
         warned.addAll(keys)
-        ui.chatfrag.addMsg(new.describe()).findCoords()
+        Notify.chat(new.describe())
     }
 
     /** The most urgent warning, for the HUD. */
@@ -204,7 +235,7 @@ object WaveReadiness {
                 if (r.threats.isEmpty) { append("[lightgray]-[]"); continue }
                 val counts = OrderedMap<UnitType, Int>()
                 for (t in r.threats) counts.put(t.type, counts.get(t.type, 0) + t.count)
-                for (e in counts) append(e.value).append(if (e.key.hasEmoji()) e.key.emoji() else " " + e.key.localizedName).append(' ')
+                for (e in counts) append(e.value).append(if (e.key.hasEmoji()) e.key.icon else " " + e.key.icon).append(' ')
                 append("[lightgray](").append(mindustry.core.UI.formatAmount(r.threats.sumOf { (it.health * it.count).toDouble() }.toLong())).append(" hp)[] ")
                 append(if (r.warnings.isEmpty) "[lime]${Strings.autoFixed(r.worst * 100f, 0)}%[]" else r.warnings.first().let { if (it.gap == Gap.WEAK) "[scarlet]${Strings.autoFixed(it.load * 100f, 0)}%[]" else Core.bundle.get("client.waves.short." + it.gap.name.lowercase()) })
             }

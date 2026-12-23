@@ -26,11 +26,17 @@ public class PerformanceFragment{
         stateUpdate, Color.cyan,
         other, Color.pink,
         entityMisc, Color.sky,
-        bulletUpdate, Pal.redDust
+        bulletUpdate, Pal.redDust,
+        clientUpdate, Color.lime,
+        clientDraw, Color.orange
     );
 
     private static Color color(PerfCounter counter){
         return counterToColor.get(counter, Color.white);
+    }
+
+    private static String text(PerfCounter counter){
+        return counter.name() + ": " + Strings.fixed(counter.valueMs(), 1) + " (max " + Strings.fixed(counter.maxMs(), 1) + ")";
     }
 
     public void build(Group parent){
@@ -56,7 +62,7 @@ public class PerformanceFragment{
                 float fscl = 1f;
                 i.defaults().left();
                 for(PerfCounter counter : displayedCounters){
-                    i.label(() -> counter.name() + ": " + Strings.fixed(counter.valueMs(), 1)).style(Styles.outlineLabel).color(color(counter)).with(l -> l.setFontScale(fscl)).row();
+                    i.label(() -> text(counter)).style(Styles.outlineLabel).color(color(counter)).with(l -> l.setFontScale(fscl)).row();
                 }
 
                 i.add().height(30f).row();
@@ -64,7 +70,7 @@ public class PerformanceFragment{
                 for(PerfCounter counter : all){
                     if(Structs.contains(displayedCounters, counter)) continue;
 
-                    i.label(() -> counter.name() + ": " + Strings.fixed(counter.valueMs(), 1)).style(Styles.outlineLabel).with(l -> l.setFontScale(fscl)).color(color(counter)).row();
+                    i.label(() -> text(counter)).style(Styles.outlineLabel).with(l -> l.setFontScale(fscl)).color(color(counter)).row();
                 }
             }).left();
 

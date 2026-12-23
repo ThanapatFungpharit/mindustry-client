@@ -7,6 +7,7 @@ import arc.scene.ui.*;
 import arc.scene.ui.layout.*;
 import arc.struct.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.annotations.Annotations.*;
 import mindustry.client.*;
 import mindustry.client.utils.*;
@@ -177,15 +178,15 @@ public class Menus{
 
     static Dialog newMenuDialog(String title, String message, String[][] options, Cons2<Integer, Dialog> buttonListener){
         return new Dialog(title){{
-            setFillParent(true);
+            setFillParent(!ClientTheme.enabled()); // Client related
             removeChild(titleTable);
             cont.add(titleTable).width(400f);
 
             cont.row();
-            cont.image().width(400f).pad(2).colspan(2).height(4f).color(Pal.accent).bottom();
+            cont.image().width(400f).pad(2).colspan(2).height(ClientTheme.enabled() ? 2f : 4f).color(ClientTheme.rule()).bottom(); // Client related
             cont.row();
             cont.pane(table -> {
-                table.add(message).width(400f).wrap().get().setAlignment(Align.center);
+                table.add(message).width(400f).wrap().get().setAlignment(ClientTheme.messageAlign()); // Client related
                 table.row();
 
                 int option = 0;
@@ -206,7 +207,7 @@ public class Menus{
                         option++;
                     }
                 }
-            }).growX();
+            }).growX().maxHeight(ClientTheme.enabled() ? Core.graphics.getHeight() / Scl.scl() * 0.75f : Float.NEGATIVE_INFINITY); // Client related
         }};
     }
 

@@ -8,6 +8,7 @@ import arc.util.*
 import mindustry.Vars.*
 import mindustry.client.*
 import mindustry.client.antigrief.*
+import mindustry.client.ui.*
 import mindustry.client.utils.CustomMode.*
 import mindustry.content.*
 import mindustry.content.UnitTypes.*
@@ -34,6 +35,9 @@ sealed class Server(
     /** Converts a player to a copyable server-specific player identifier. Alt-click in the tab list will copy to clipboard. */
     open val playerIDCopy: Func<Player, String?>? = null
 
+    /** Finds the code the server identifies a player by in a chat message: the last group, or the whole match. Null if the server has none. */
+    protected open val playerCode: Regex? = null
+
     /** Server-specific rate limits */
     protected open val ratelimitMax = Core.settings.getInt("ratelimitmax", Administration.Config.interactRateLimit.num()) // The max number of configs per ratelimit window
 
@@ -58,16 +62,29 @@ sealed class Server(
         if (rtv.canRun()) msg.addButton(rtv.str, rtv::invoke) // FINISHME: I believe cn has a no option? not too sure
 //        if (kick.canRun()) msg.addButton(kick.str, kick::invoke) FINISHME: Implement votekick buttons here
 //        FINISHME: Add cn excavate buttons
+        val code = playerCode ?: return
+        code.find(msg.message)?.let { match -> msg.addButton(match.groupValues.last()) { Notify.copy(match.groupValues.last()) } }
+        if (defense() && Core.bundle.get("client.io.shop-vote") in msg.message) { // td upgrade voting
+            for (vote in arrayOf("/agree", "/disagree")) msg.addButton(vote) { Call.sendChatMessage(vote) }
+        }
     }
 
     /** Run when banning [p] */
     open fun handleBan(p: Player) = Call.adminRequest(p, AdminAction.ban, null)
 
     /** Run when freezing [p] */
-    open fun handleFreeze(p: Player) {}
+    fun handleFreeze(p: Player) {
+        if (playerCode == null) return
+        Moderation.freezePlayer = p
+        getStats(p, true)
+    }
 
     /** Run when muting [p] */
-    open fun handleMute(p: Player) {}
+    fun handleMute(p: Player) {
+        if (playerCode == null) return
+        Moderation.mutePlayer = p
+        getStats(p, true)
+    }
 
     /** Whether the player has access to the admin ui in the player list */
     open fun adminui() = player.admin
@@ -190,33 +207,9 @@ object IO : Server(
         }
     }
 
-    override fun handleFreeze(p: Player) {
-        Moderation.freezePlayer = p
-        getStats(p, true)
-    }
-
-    override fun handleMute(p: Player) {
-        Moderation.mutePlayer = p
-        getStats(p, true)
-    }
+    override val playerCode = """(?:has (?:dis)?connected \[#?\w+\]- |last placed by:[\s\S]+\[#?\w+\]ID:\[#?\w+\] )([A-Z0-9]+)""".toRegex()
 
     override fun adminui() = player.admin || ClientVars.rank >= 4
-
-    override fun handleButtons(msg: ChatMessage) {
-        super.handleButtons(msg)
-        val message = msg.message
-        val playerCodeMatch = ("""(?:has (?:dis)?connected \[#?\w+\]- |last placed by:[\s\S]+\[#?\w+\]ID:\[#?\w+\] )([A-Z0-9]+)""").toRegex().find(message)
-        if (playerCodeMatch !== null) {
-            val (code) = playerCodeMatch.destructured
-            msg.addButton(code) { Core.app.setClipboardText(code) }
-        }
-        if (defense() && Core.bundle.get("client.io.shop-vote") in message) { // td upgrade voting
-            val agree = Companion.Cmd("/agree", 0)
-            msg.addButton(agree.str, agree::invoke)
-            val disagree = Companion.Cmd("/disagree", 0)
-            msg.addButton(disagree.str, disagree::invoke)
-        }
-    }
 
     override fun getStats(player: Player, force: Boolean) = if (Core.settings.getBool("autostats") || force) Call.serverPacketReliable("playerdata_by_id", player.id.toString()) else Unit
 }
@@ -238,7 +231,6 @@ object Fish : Server(
         }
     }
 
-    @JvmField var blockAnnoyances = Core.settings.getBool("blockannoyances")
     private var ohnoTask: Timer.Task? = null
 
 
@@ -262,7 +254,7 @@ object Fish : Server(
 
     /** Fish staff spam obnoxious particle rings */
     override fun blockEffect(fx: Effect, rot: Float): Boolean {
-        return blockAnnoyances && rot == 0F && fx == Fx.pointBeam
+        return rot == 0F && fx == Fx.pointBeam && Core.settings.getBool("blockfishannoyances")
     }
 
     /** Support for fish testing server */
@@ -270,7 +262,7 @@ object Fish : Server(
 
     /** Automatically creates enough ohnos to fill the cap */
     fun ohno(force: Boolean = false) {
-        if (!force && !Core.settings.getBool("autoohno", false)) return
+        if (!force && !Core.settings.getBool("autoohno")) return
         ohnoTask?.cancel()
         ohnoTask = Timer.schedule({ if (!this()) ohnoTask!!.cancel() else if (!player.blockOn().solid && alpha.supportsEnv(state.rules.env)) Call.sendChatMessage("/ohno") }, 3f, 0.5f)
     }
@@ -296,7 +288,7 @@ object Corium : Server(
         }
     }
 
-    val codeRegex = Regex("^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$")
+    override val playerCode = Regex("^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{6}$")
 
     override val playerIDCopy = Func { p: Player -> p.serverID }
 
@@ -314,33 +306,7 @@ object Corium : Server(
         }
     }
 
-    override fun handleFreeze(p: Player) {
-        Moderation.freezePlayer = p
-        getStats(p, true)
-    }
-
-    override fun handleMute(p: Player) {
-        Moderation.mutePlayer = p
-        getStats(p, true)
-    }
-
     override fun adminui() = player.admin || ClientVars.rank >= 5
-
-    override fun handleButtons(msg: ChatMessage) {
-        super.handleButtons(msg)
-        val message = msg.message
-        val playerCodeMatch = codeRegex.find(message)
-        if (playerCodeMatch !== null) {
-            val (code) = playerCodeMatch.destructured
-            msg.addButton(code) { Core.app.setClipboardText(code) }
-        }
-        if (defense() && Core.bundle.get("client.io.shop-vote") in message) { // td upgrade voting
-            val agree = Companion.Cmd("/agree", 0)
-            msg.addButton(agree.str, agree::invoke)
-            val disagree = Companion.Cmd("/disagree", 0)
-            msg.addButton(disagree.str, disagree::invoke)
-        }
-    }
 
     override fun isJoinedServer(group: List<String>?, host: Host?) = host?.name?.contains("Corium") == true
 

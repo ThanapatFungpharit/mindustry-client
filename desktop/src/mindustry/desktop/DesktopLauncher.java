@@ -136,7 +136,7 @@ public class DesktopLauncher extends ClientLauncher{
     }
 
     private static String getWindowTitle() {
-        return Strings.format("Mindustry (v@) | null (@) | @/@ Mods Enabled", Version.buildString(), Version.clientVersion.equals("v0.0.0") ? "Dev" : Version.clientVersion, mods == null ? 0 : mods.mods.count(Mods.LoadedMod::enabled), mods == null ? 0 : mods.mods.size);
+        return Strings.format("Mindustry (v@) | Null Client (@) | @/@ Mods Enabled", Version.buildString(), Version.clientVersion.equals("v0.0.0") ? "Dev" : Version.clientVersion, mods == null ? 0 : mods.mods.count(Mods.LoadedMod::enabled), mods == null ? 0 : mods.mods.size);
     }
 
     @Override

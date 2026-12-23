@@ -7,6 +7,7 @@ import arc.scene.ui.layout.*;
 import arc.struct.*;
 import arc.util.*;
 import mindustry.*;
+import mindustry.client.ui.*;
 import mindustry.client.utils.*;
 import mindustry.core.*;
 import mindustry.type.*;
@@ -39,8 +40,8 @@ public class CoreItemsDisplay extends Table{
     void rebuild(){
         clear();
         if(!usedItems.isEmpty()){
-            background(Styles.black6);
-            margin(4);
+            background(ClientTheme.hud() ? ClientTheme.hudPanel : Styles.black6); // Client related
+            margin(ClientTheme.hud() ? 6 : 4);
         }
 
         clicked(() -> {

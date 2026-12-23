@@ -2,7 +2,9 @@ package mindustry.client.scheme.tools.admins;
 
 import arc.math.geom.Position;
 import arc.struct.Seq;
+import arc.util.Nullable;
 import mindustry.Vars;
+import mindustry.client.ui.*;
 import mindustry.entities.Units;
 import mindustry.entities.units.BuildPlan;
 import mindustry.game.Team;
@@ -27,7 +29,7 @@ public interface AdminsTools {
 
     default boolean isRestricted(int flag) {
         if (DisabledTools.disabled(flag)) {
-            ui.showInfoFade(restricted);
+            Notify.toast(restricted);
             return true;
         }
         return false;
@@ -99,7 +101,18 @@ public interface AdminsTools {
 
     void flush(Seq<BuildPlan> plans);
 
-    boolean unusable();
+    /** Why the server wouldn't let the player use these tools, or null if it would. */
+    default @Nullable String denial() {
+        return player.admin ? null : "@admins.notanadmin";
+    }
+
+    /** Whether the tools can't be used right now. Tells the player why. */
+    default boolean unusable() {
+        String reason = !settings.getBool("adminsenabled") ? disabled : settings.getBool("adminsalways") ? null : denial();
+        if (reason == null) return false;
+        Notify.toast(reason);
+        return true;
+    }
 
     default int fixAmount(Item item, float amount) {
         int items = player.core().items.get(item);
@@ -108,13 +121,13 @@ public interface AdminsTools {
 
     default boolean canCreate(Team team, UnitType type) {
         boolean can = Units.canCreate(team, type);
-        if (!can) ui.showInfoFade("@admins.nounit");
+        if (!can) Notify.toast("@admins.nounit");
         return can;
     }
 
     default boolean hasCore(Team team) {
         boolean has = team.core() != null;
-        if (!has) ui.showInfoFade("@admins.nocore");
+        if (!has) Notify.toast("@admins.nocore");
         return has;
     }
 }

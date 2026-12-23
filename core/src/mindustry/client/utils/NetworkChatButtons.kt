@@ -4,6 +4,7 @@ import arc.*
 import arc.util.*
 import arc.util.io.*
 import mindustry.*
+import mindustry.client.ui.*
 import mindustry.ui.fragments.ChatFragment.*
 import java.io.*
 import java.security.*
@@ -16,7 +17,7 @@ object NetworkChatButtons {
 
     /** Actions a button can run locally instead of a chat command. */
     private val actions = mapOf<String, (String) -> Unit>(
-        "%copy" to { text -> Core.app.clipboardText = text }
+        "%copy" to { text -> Notify.copy(text) }
     )
 
     fun init() {

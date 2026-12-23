@@ -8,6 +8,7 @@ import arc.scene.*;
 import arc.scene.event.*;
 import arc.scene.ui.layout.*;
 import arc.util.*;
+import mindustry.client.ui.*;
 import mindustry.gen.*;
 
 import static mindustry.Vars.*;
@@ -15,8 +16,8 @@ import static mindustry.Vars.*;
 public class Minimap extends Table{
 
     public Minimap(){
-        background(Tex.pane);
-        float margin = 5f;
+        background(ClientTheme.hud() ? ClientTheme.hudPanel : Tex.pane); // Client related
+        float margin = ClientTheme.hud() ? 6f : 5f;
         this.touchable = Touchable.enabled;
 
         add(new Element(){

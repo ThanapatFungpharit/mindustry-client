@@ -21,9 +21,10 @@ public class BaseDialog extends Dialog{
     public BaseDialog(String title, DialogStyle style){
         super(title, style);
         setFillParent(true);
-        this.title.setAlignment(Align.center);
+        this.title.setAlignment(ClientTheme.enabled() ? Align.left : Align.center); // Client related
         titleTable.row();
-        titleImage = titleTable.image(Tex.whiteui, Pal.accent).growX().height(ClientTheme.enabled() ? 2f : 3f).pad(ClientTheme.enabled() ? 8f : 4f).get(); // Client related: slimmer accent rule
+        titleImage = titleTable.image(Tex.whiteui, ClientTheme.enabled() ? ClientTheme.hover : Pal.accent).growX().height(ClientTheme.enabled() ? 2f : 3f).pad(ClientTheme.enabled() ? 8f : 4f).padLeft(ClientTheme.enabled() ? 0f : 4f).padRight(ClientTheme.enabled() ? 0f : 4f).get(); // Client related: quiet rule, the accent marks what is active
+
 
         hidden(() -> {
             if(shouldPause && state.isGame() && !net.active() && !wasPaused){
@@ -38,6 +39,13 @@ public class BaseDialog extends Dialog{
                 state.set(State.paused);
             }
         });
+    }
+
+    @Override
+    public void act(float delta){
+        // Client related: checked here, since many dialogs add or replace their buttons after they are shown
+        for(var child : buttons.getChildren()) if(child instanceof TextButton b) ClientTheme.alignToIcon(b);
+        super.act(delta);
     }
 
     public BaseDialog(String title){

@@ -1,7 +1,6 @@
 package mindustry.client.utils
 
 import arc.*
-import arc.math.*
 import arc.struct.*
 import arc.util.*
 import mindustry.Vars.*
@@ -96,12 +95,6 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
         private const val MIN_HORIZON = 5F
         /** Number of transfer cycles a building's stock should last */
         private const val HORIZON_CYCLES = 3F
-        private const val RATE_SMOOTHING = 0.3F
-        private const val MIN_SAMPLES: Byte = 3
-        /** Minimum ticks between consumption samples, scans are more frequent than this */
-        private const val MIN_SAMPLE_TICKS = 60F
-        /** Ticks before consumption data of buildings that haven't been seen is dropped */
-        private const val TRACKER_TTL = 60F * 60F
         /** Give up waiting for the server to answer an action after this long (lost packet, refused request) */
         private const val RESPONSE_TIMEOUT_MS = 1000L
         /** Most actions sent ahead of the server's answers */
@@ -117,7 +110,7 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
         private class Echo(val pos: Int, val deposit: Boolean, val time: Long)
 
         fun init() {
-            enabled = Core.settings.getBool("autotransfer", false)
+            enabled = Core.settings.getBool("autotransfer")
             loadSettings()
         }
 
@@ -125,17 +118,17 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
         @JvmStatic
         fun loadSettings() {
             // Main settings
-            fromCores = Core.settings.getBool("autotransfer-fromcores", true)
-            fromContainers = Core.settings.getBool("autotransfer-fromcontainers", true)
-            minCoreItems = Core.settings.getInt("autotransfer-mincoreitems", 100)
-            (Core.settings.get("autotransfer-transferdelay", 10) as? Float)?.let { Core.settings.put("autotransfer-transferdelay", it.toInt()) } // Was a float before it had a slider
-            delay = Core.settings.getInt("autotransfer-transferdelay", 10).toFloat() // Ticks between scans, actions are paced by the server's deposit limit
-            minTransferTotal = Core.settings.getInt("autotransfer-mintransfertotal", 10)
-            minTransfer = Core.settings.getInt("autotransfer-mintransfer", 2)
-            satisfiedFill = Core.settings.getInt("autotransfer-satisfiedpercent", 60).coerceIn(0, 100) / 100F
+            fromCores = Core.settings.getBool("autotransfer-fromcores")
+            fromContainers = Core.settings.getBool("autotransfer-fromcontainers")
+            minCoreItems = Core.settings.getInt("autotransfer-mincoreitems")
+            (Core.settings.get("autotransfer-transferdelay", null) as? Float)?.let { Core.settings.put("autotransfer-transferdelay", it.toInt()) } // Was a float before it had a slider
+            delay = Core.settings.getInt("autotransfer-transferdelay").toFloat() // Ticks between scans, actions are paced by the server's deposit limit
+            minTransferTotal = Core.settings.getInt("autotransfer-mintransfertotal")
+            minTransfer = Core.settings.getInt("autotransfer-mintransfer")
+            satisfiedFill = Core.settings.getInt("autotransfer-satisfiedpercent").coerceIn(0, 100) / 100F
             // Drain settings
-            drain = Core.settings.getBool("autotransfer-drain", false)
-            drainToContainers = Core.settings.getBool("autotransfer-draintocontainers", false)
+            drain = Core.settings.getBool("autotransfer-drain")
+            drainToContainers = Core.settings.getBool("autotransfer-draintocontainers")
         }
 
         /** Called when the server changes [unit]'s inventory in answer to a deposit or withdrawal (takeItems, transferItemTo). */
@@ -214,20 +207,7 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
     private var trip = Seq<Demand>()
     private var bestTrip = Seq<Demand>()
 
-    /** Observed item levels of a building over time, used to estimate how fast it consumes each item. */
-    private class Tracker(val build: Building, slots: Int) {
-        val last = IntArray(slots) { -1 }
-        val lastTime = FloatArray(slots)
-        /** Smoothed net consumption in items per tick, negative when something else (e.g. conveyors) is feeding it faster than it consumes */
-        val rate = FloatArray(slots)
-        val samples = ByteArray(slots)
-        var seen = 0F
-    }
-    private val trackers = IntMap<Tracker>()
-    private val staleTrackers = IntSeq()
-    private var lastPrune = 0F
-    /** Extra tracker slot for whole-building stock (turret ammo, total fuel of filter consumers) */
-    private val aggregateSlot get() = content.items().size
+    private val consumption = ConsumptionTracker()
 
     fun draw() {
         val held = stackItem
@@ -270,7 +250,7 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
         maxAmmoDps = 0F
         demandCount = 0
         queued = null
-        pruneTrackers()
+        consumption.prune()
         if (!justTransferred && drain && drain()) return
         justTransferred = false
         transfer()
@@ -335,7 +315,7 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
         val amount = depositAmount(build, item, stackAmount)
         actor.transferInventory(build)
         actor.deposits.record()
-        markDeposited(build, item)
+        consumption.forget(build, item.id.toInt())
         TransferPlanner.deposited(this, build, item, amount)
         expect(item, stackAmount - amount)
     }
@@ -633,7 +613,7 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
                 cons.items.forEach { i ->
                     val id = i.item.id.toInt()
                     val current = build.items[id]
-                    val rate = consumptionRate(build, id, current, staticRate(build, i.amount.toFloat()))
+                    val rate = consumption.rate(build, id, current, staticRate(build, i.amount.toFloat()))
                     val acceptedC = build.acceptStack(i.item, build.getMaximumAccepted(i.item), me)
                     if (acceptedC < minTransfer) return@forEach
                     addDemand(build, i.item, acceptedC, urgency(current, build.getMaximumAccepted(i.item), i.amount, rate, active), hasMinItems(i.item, max(i.amount, minItems)))
@@ -644,11 +624,11 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
                 // Filter consumers burn any of several items, so judge them by their total stock rather than per item
                 val urgency = if (turret != null) {
                     val block = turret.block as ItemTurret
-                    val rate = consumptionRate(build, aggregateSlot, turret.totalAmmo, Float.NaN)
+                    val rate = consumption.rate(build, consumption.wholeStock, turret.totalAmmo, Float.NaN)
                     urgency(turret.totalAmmo, block.maxAmmo, block.ammoPerShot, rate, true)
                 } else {
                     val total = build.items.total()
-                    val rate = consumptionRate(build, aggregateSlot, total, staticRate(build, 1F))
+                    val rate = consumption.rate(build, consumption.wholeStock, total, staticRate(build, 1F))
                     urgency(total, build.block.itemCapacity, 1, rate, active)
                 }
                 content.items().each { i ->
@@ -662,7 +642,7 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
                 cons.items.get(build).forEach { i -> // Get the current requirements
                     val id = i.item.id.toInt()
                     val current = build.items[id]
-                    val rate = consumptionRate(build, id, current, Float.NaN)
+                    val rate = consumption.rate(build, id, current, Float.NaN)
                     val acceptedC = build.getMaximumAccepted(i.item) - current
                     if (acceptedC < minTransfer) return@forEach
                     addDemand(build, i.item, acceptedC, urgency(current, build.getMaximumAccepted(i.item), i.amount, rate, active), hasMinItems(i.item, max(i.amount, minItems)))
@@ -726,58 +706,6 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
             else -> return Float.NaN
         }
         return if (period > 0F) amount / period * build.timeScale() else Float.NaN
-    }
-
-    /**
-     * Samples the [current] stock of [slot] in [build] and returns its estimated net consumption in items per tick.
-     * Observed consumption is preferred as it accounts for other inputs like conveyors, until enough samples exist the [fallback] estimate is used.
-     */
-    private fun consumptionRate(build: Building, slot: Int, current: Int, fallback: Float): Float {
-        var t = trackers.get(build.pos())
-        if (t == null || t.build !== build) { // New building or a different one was built here
-            t = Tracker(build, aggregateSlot + 1)
-            trackers.put(build.pos(), t)
-        }
-        t.seen = Time.time
-        val last = t.last[slot]
-        if (last >= 0 && Time.time - t.lastTime[slot] in 0F..<MIN_SAMPLE_TICKS) { // Too soon for a meaningful sample, keep the current estimate
-            val rate = if (t.samples[slot] >= MIN_SAMPLES) t.rate[slot] else fallback
-            return if (rate.isNaN()) 0F else max(rate, 0F)
-        }
-        if (last >= 0) {
-            val dt = Time.time - t.lastTime[slot]
-            if (dt > 0F) {
-                val observed = (last - current) / dt
-                t.rate[slot] = if (t.samples[slot] == 0.toByte()) observed else Mathf.lerp(t.rate[slot], observed, RATE_SMOOTHING)
-                if (t.samples[slot] < Byte.MAX_VALUE) t.samples[slot]++
-            }
-        }
-        t.last[slot] = current
-        t.lastTime[slot] = Time.time
-
-        val rate = if (t.samples[slot] >= MIN_SAMPLES) t.rate[slot] else fallback
-        return if (rate.isNaN()) 0F else max(rate, 0F)
-    }
-
-    /** Our own deposits would look like negative consumption, so restart the baseline for the next sample. */
-    private fun markDeposited(build: Building, item: Item) {
-        val t = trackers.get(build.pos()) ?: return
-        if (t.build !== build) return
-        t.last[item.id.toInt()] = -1
-        t.last[aggregateSlot] = -1
-    }
-
-    private fun pruneTrackers() {
-        if (Time.time - lastPrune < TRACKER_TTL || Time.time < lastPrune) {
-            if (Time.time < lastPrune) lastPrune = Time.time // Time was reset
-            return
-        }
-        lastPrune = Time.time
-        staleTrackers.clear()
-        for (e in trackers) {
-            if (Time.time - e.value.seen > TRACKER_TTL || !e.value.build.isValid) staleTrackers.add(e.key)
-        }
-        for (i in 0 until staleTrackers.size) trackers.remove(staleTrackers[i])
     }
 
     private fun getAmmoScore(ammo: BulletType?): Float {

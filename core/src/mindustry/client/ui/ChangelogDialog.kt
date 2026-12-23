@@ -24,7 +24,7 @@ object ChangelogDialog : BaseDialog("@client.changelog") {
             cont.searchBar { rebuild(it) }
             list = Table().top()
             rebuild("")
-            cont.pane(list).grow().maxWidth(CONTENT_WIDTH).scrollX(false)
+            cont.contentPane(list)
             addCloseButton()
         }
         return super.show()

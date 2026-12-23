@@ -6,6 +6,7 @@ import arc.scene.style.*;
 import arc.scene.ui.*;
 import arc.scene.ui.layout.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.ctype.*;
 import mindustry.gen.*;
 import mindustry.graphics.*;
@@ -51,7 +52,7 @@ public class IconSelectDialog extends Dialog{
 
                 for(ContentType ctype : defaultContentIcons){
                     t.row();
-                    t.image().colspan(cols).growX().width(Float.NEGATIVE_INFINITY).height(3f).color(Pal.accent);
+                    t.image().colspan(cols).growX().width(Float.NEGATIVE_INFINITY).height(3f).color(ClientTheme.rule());
                     t.row();
 
                     i = 0;

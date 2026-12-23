@@ -26,8 +26,8 @@ public class ClientVars {
     public static float spawnTime = 60f * Core.settings.getInt("spawntime");
     public static float travelTime = Core.settings.getInt("traveltime");
     public static int rank; // The rank int for servers such as io
-    @Nullable protected static ArrayList<?> switchTo;
-    public static float jpegQuality = Core.settings.getFloat("commpicquality", 0.5f);
+    @Nullable public static ArrayList<?> switchTo;
+    public static float jpegQuality = Core.settings.getFloat("commpicquality");
     public static boolean benchmarkNav;
     public final static Rect cameraBounds = new Rect();
     public static Seq<BuildPlan> frozenPlans = new Seq<>();
@@ -55,7 +55,7 @@ public class ClientVars {
         @NotNull public static Seq<MassDriver.MassDriverBuild> massDrivers = new Seq<>(false); // FINISHME: this too.
         @NotNull public static Seq<PayloadMassDriver.PayloadDriverBuild> payloadMassDrivers = new Seq<>(false); // i literally just copypasted the code
     // Commands
-    @NotNull public static CommandHandler clientCommandHandler = new CommandHandler(Core.settings.getString("fooprefix", "!"));
+    @NotNull public static CommandHandler clientCommandHandler = new CommandHandler(Core.settings.getString("fooprefix"));
     @NotNull public static final ObjectMap<Character, Seq<Pair<String, Prov<String>>>> containsCommandHandler = new ObjectMap<>(); // Currently a naive implementation which just replaces all occurrences
     @NotNull public static Vec2 lastSentPos = new Vec2(), lastWarnPos = new Vec2();
     public static final String MESSAGE_BLOCK_PREFIX = "IN USE FOR CHAT AUTHENTICATION, do not use";

@@ -6,6 +6,7 @@ import arc.scene.ui.*
 import arc.scene.ui.layout.*
 import mindustry.gen.*
 import mindustry.ui.*
+import mindustry.ui.dialogs.*
 
 /** Widest a dialog's column of content gets, so lines and rows stay readable on large screens. */
 const val CONTENT_WIDTH = 800f
@@ -19,6 +20,16 @@ fun Table.searchBar(onChange: (String) -> Unit): TextField {
         field.messageText = "@players.search"
     }.growX().maxWidth(CONTENT_WIDTH).padBottom(8f).row()
     return field
+}
+
+/** The scrolling main part of a dialog. */
+fun Table.contentPane(content: Table): Cell<ScrollPane> = pane(content).grow().maxWidth(CONTENT_WIDTH).scrollX(false)
+
+/** Cancel, and a button that confirms with [action], which has to hide the dialog itself. @return the latter */
+fun BaseDialog.confirmButtons(text: String, icon: Drawable, action: () -> Unit): Cell<TextButton> {
+    buttons.defaults().size(210f, 64f)
+    buttons.button("@cancel", Icon.cancel, ::hide)
+    return buttons.button(text, icon) { action() }
 }
 
 /** A raised row for one entry of a list. */

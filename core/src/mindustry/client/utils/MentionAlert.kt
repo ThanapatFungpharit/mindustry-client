@@ -6,6 +6,7 @@ import arc.struct.*
 import arc.util.*
 import mindustry.Vars.*
 import mindustry.client.communication.*
+import mindustry.client.ui.*
 import mindustry.gen.*
 import mindustry.ui.fragments.*
 
@@ -18,10 +19,10 @@ object MentionAlert {
     private const val SETTING_KEYWORDS = "mentionkeywords"
 
     private val background = Color(1f, 0.83f, 0.5f, 0.3f)
-    private var lastSound = 0L
+    private val soundCooldown = Cooldown(SOUND_COOLDOWN)
 
     fun keywords(): Seq<String> {
-        val raw = Core.settings.getString(SETTING_KEYWORDS, "")
+        val raw = Core.settings.getString(SETTING_KEYWORDS)
         return Seq.with(raw.split('\n').map { it.trim() }.filter { it.isNotEmpty() })
     }
 
@@ -74,9 +75,6 @@ object MentionAlert {
         if (!Core.settings.getBool("mentionalert") || !matches(unformatted)) return
 
         output.backgroundColor = background
-        if (Time.timeSinceMillis(lastSound) > SOUND_COOLDOWN) {
-            lastSound = Time.millis()
-            Sounds.uiNotify.play(Core.settings.getInt("sfxvol") / 100f)
-        }
+        if (soundCooldown.ready()) Notify.sound()
     }
 }

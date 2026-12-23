@@ -8,47 +8,47 @@ import arc.struct.*
 import arc.util.*
 import mindustry.Vars.*
 import mindustry.client.navigation.*
-import mindustry.game.EventType.*
+import mindustry.gen.*
 import mindustry.graphics.*
 import mindustry.type.*
 import mindustry.world.blocks.defense.turrets.*
 
 /** Marks the team's item turrets that are low on ammo, or that fire something much weaker than what the core has in stock. */
-object AmmoOverlay {
+object AmmoOverlay : BuildingScan {
     /** Ammo is poor when the core has another type that does more than this many times its damage. */
     private const val POOR_FACTOR = 1.6f
     /** The core needs this much of a better ammo for it to count. */
     private const val BETTER_STOCK = 200
 
-    private val low = Seq<ItemTurret.ItemTurretBuild>(false)
-    private val poor = ObjectMap<ItemTurret.ItemTurretBuild, Item>()
-    private val timer = Interval()
+    private var low = Seq<ItemTurret.ItemTurretBuild>(false)
+    private var nextLow = Seq<ItemTurret.ItemTurretBuild>(false)
+    private var poor = ObjectMap<ItemTurret.ItemTurretBuild, Item>()
+    private var nextPoor = ObjectMap<ItemTurret.ItemTurretBuild, Item>()
+    private var threshold = 0f
     val lowCount get() = low.size
 
-    fun init() {
-        Events.on(WorldLoadEvent::class.java) { low.clear(); poor.clear() }
-    }
+    override fun enabled() = Core.settings.getBool("ammooverlay")
 
-    private fun active() = Core.settings.getBool("ammooverlay") && state.isGame && player != null
-
-    fun update() {
-        if (!active()) {
-            low.clear()
-            poor.clear()
-            return
-        }
-        if (timer.get(30f)) scan(Core.settings.getInt("ammooverlay-threshold", 25) / 100f)
-    }
-
-    fun scan(threshold: Float) {
+    override fun clear() {
         low.clear()
         poor.clear()
-        val core = player.team().core()
-        for (b in player.team().data().buildings) {
-            if (b !is ItemTurret.ItemTurretBuild || b.cheating()) continue
-            if (TurretFeeder.fill(b) < threshold) low.add(b)
-            else if (core != null) betterAmmo(b) { core.items[it] >= BETTER_STOCK }?.let { poor.put(b, it) }
-        }
+    }
+
+    override fun begin() {
+        threshold = Core.settings.getInt("ammooverlay-threshold") / 100f
+        nextLow.clear()
+        nextPoor.clear()
+    }
+
+    override fun visit(b: Building) {
+        if (b !is ItemTurret.ItemTurretBuild || b.cheating()) return
+        if (TurretFeeder.fill(b) < threshold) nextLow.add(b)
+        else b.team.core()?.let { core -> betterAmmo(b) { core.items[it] >= BETTER_STOCK }?.let { nextPoor.put(b, it) } }
+    }
+
+    override fun finish() {
+        low = nextLow.also { nextLow = low }
+        poor = nextPoor.also { nextPoor = poor }
     }
 
     /** An ammo [available] allows that is much stronger than what [t] is firing, or null. */

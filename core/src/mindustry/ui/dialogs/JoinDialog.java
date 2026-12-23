@@ -15,6 +15,7 @@ import arc.util.Timer;
 import arc.util.*;
 import arc.util.Timer.*;
 import arc.util.serialization.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.*;
 import mindustry.client.*;
 import mindustry.core.*;
@@ -211,7 +212,7 @@ public class JoinDialog extends BaseDialog{
             }
 
             Table inner = new Table(Tex.whiteui);
-            inner.setColor(Pal.gray);
+            inner.setColor(ClientTheme.card()); // Client related
 
             button.clearChildren();
             button.add(inner).growX();
@@ -304,7 +305,7 @@ public class JoinDialog extends BaseDialog{
             return;
         }
 
-        content.background(Tex.whitePane).setColor(Pal.gray);
+        content.background(ClientTheme.enabled() ? Tex.whiteui : Tex.whitePane).setColor(ClientTheme.enabled() ? ClientTheme.pressed : Pal.gray); // Client related
         if(server.pinging){
             content.label(() -> Core.bundle.get("server.refreshing") + Strings.animated(Time.time, 4, 11, ".")).grow().center().labelAlign(Align.center).padBottom(4);
         }else{
@@ -324,7 +325,7 @@ public class JoinDialog extends BaseDialog{
 
         content.background(null);
 
-        Color color = Pal.gray;
+        Color color = ClientTheme.card(); // Client related
 
         if(addName){
             content.table(Tex.whiteui, t -> {
@@ -335,9 +336,10 @@ public class JoinDialog extends BaseDialog{
             }).growX().height(36f).row();
         }
 
-        content.table(Tex.whitePane, t -> {
+        content.table(ClientTheme.enabled() ? Tex.whiteui : Tex.whitePane, t -> { // Client related
             t.top().left();
-            t.setColor(color);
+            t.setColor(ClientTheme.enabled() ? ClientTheme.pressed : color);
+            if(ClientTheme.enabled()) t.margin(8f);
             t.left();
 
             if(!host.description.isEmpty() && !isBanned){
@@ -363,7 +365,7 @@ public class JoinDialog extends BaseDialog{
             t.add(("[lightgray]" + Core.bundle.format("save.map", host.mapname) + "[lightgray] / " + (host.modeName == null ? host.mode.toString() : host.modeName)).replace('\n', ' ')).width(twidth).left().ellipsis(true).row();
 
             if(host.ping > 0){
-                t.add(Iconc.chartBar + " " + host.ping + "ms" + "   " + host.address + ":" + host.port).style(Styles.outlineLabel).color(Pal.gray).left();
+                t.add(Iconc.chartBar + " " + host.ping + "ms" + "   " + host.address + ":" + host.port).style(Styles.outlineLabel).color(ClientTheme.subheading()).left();
             }
         }).growY().growX().left().bottom();
     }
@@ -420,7 +422,7 @@ public class JoinDialog extends BaseDialog{
         coll.setDuration(0.1f);
 
         hosts.table(name -> {
-            name.add(label).pad(10).growX().left().color(Pal.accent);
+            name.add(label).pad(10).growX().left().color(ClientTheme.heading());
 
             if(eye){
                 name.button(Icon.chartBar, Styles.emptyi, () -> {
@@ -444,7 +446,7 @@ public class JoinDialog extends BaseDialog{
             }).update(i -> i.getStyle().imageUp = (!coll.isCollapsed() ? Icon.upOpen : Icon.downOpen)).size(40f).right().padRight(10f);
         }).growX();
         hosts.row();
-        hosts.image().growX().pad(5).padLeft(10).padRight(10).height(3).color(Pal.accent);
+        hosts.image().growX().pad(5).padLeft(10).padRight(10).height(3).color(ClientTheme.rule());
         hosts.row();
         if(eye){
             hosts.table(t -> {
@@ -650,7 +652,7 @@ public class JoinDialog extends BaseDialog{
             if(!group.name.isEmpty()){
                 head.add(group.name).color(col).padRight(4);
             }
-            head.image().height(3f).growX().color(col);
+            head.image().height(ClientTheme.enabled() ? 2f : 3f).growX().color(ClientTheme.enabled() ? ClientTheme.hover : col);
 
             //button for showing/hiding servers
             ImageButton[] image = {null, null};
@@ -718,7 +720,7 @@ public class JoinDialog extends BaseDialog{
 
 
         Table inner = new Table(Tex.whiteui);
-        inner.setColor(Pal.gray);
+        inner.setColor(ClientTheme.card()); // Client related
 
         button[0].clearChildren();
         button[0].add(inner).height(45f).growX();

@@ -80,7 +80,7 @@ public class ResearchDialog extends BaseDialog{
             //TODO custom icon here.
             b.imageDraw(() -> root.node.icon()).padRight(8).size(iconMed);
             b.add().growX();
-            b.label(() -> root.node.localizedName()).color(Pal.accent);
+            b.label(() -> root.node.localizedName()).color(ClientTheme.heading());
             b.add().growX();
             b.add().size(iconMed);
         }, () -> {
@@ -805,7 +805,7 @@ public class ResearchDialog extends BaseDialog{
                     boolean lock = locked(node.node) || locked(child.node);
                     Draw.z(lock ? 1f : 2f);
 
-                    Lines.stroke(Scl.scl(4f), lock ? Pal.gray : Pal.accent);
+                    Lines.stroke(Scl.scl(4f), lock ? Pal.gray : ClientTheme.heading());
                     Draw.alpha(parentAlpha);
                     if(Mathf.equal(Math.abs(node.y - child.y), Math.abs(node.x - child.x), 1f) && Mathf.dstm(node.x, node.y, child.x, child.y) <= node.width*3){
                         Lines.line(node.x + offsetX, node.y + offsetY, child.x + offsetX, child.y + offsetY);

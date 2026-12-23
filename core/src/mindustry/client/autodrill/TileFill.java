@@ -83,8 +83,8 @@ public class TileFill {
     public static void fill(Tile source, Block block) {
         PlacementGrid grid = new PlacementGrid(Vars.player.team());
         Liquid liquid = target(block, source);
-        int maxTiles = Core.settings.getInt("autodrill-tile-max-tiles", 300);
-        float minEfficiency = Core.settings.getInt("autodrill-tile-min-efficiency", 50) / 100f;
+        int maxTiles = Core.settings.getInt("autodrill-tile-max-tiles");
+        float minEfficiency = Core.settings.getInt("autodrill-tile-min-efficiency") / 100f;
 
         // Flood fill the patch of usable floor
         IntSet patch = new IntSet();
@@ -138,7 +138,7 @@ public class TileFill {
         }
 
         Seq<BuildPlan> allPlans = new Seq<>(placed);
-        if (block.hasPower && Core.settings.getBool("autodrill-tile-power-nodes", true)) placePowerNodes(placed, grid, patch, allPlans);
+        if (block.hasPower && Core.settings.getBool("autodrill-tile-power-nodes")) placePowerNodes(placed, grid, patch, allPlans);
 
         Util.commitPlans(allPlans); // Power nodes come last so they autolink to the finished blocks
         if (Util.DEBUG) Log.info("[AutoDrill] TileFill: committed @ plans for @", allPlans.size, block.name);

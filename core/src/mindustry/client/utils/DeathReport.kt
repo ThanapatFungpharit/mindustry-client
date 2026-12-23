@@ -4,6 +4,7 @@ import arc.*
 import arc.struct.*
 import arc.util.*
 import mindustry.Vars.*
+import mindustry.client.ui.*
 import mindustry.core.*
 import mindustry.game.*
 import mindustry.game.EventType.*
@@ -76,7 +77,7 @@ object DeathReport {
         last = describe(unit.type.localizedName, World.toTile(unit.x), World.toTile(unit.y), hits, turretsInRange(unit))
         hits.clear()
         unitId = -1
-        if (Core.settings.getBool("deathreport")) ui.chatfrag.addMsg(last).findCoords()
+        if (Core.settings.getBool("deathreport")) Notify.chat(last!!)
     }
 
     fun describe(unit: String, x: Int, y: Int, hits: Seq<Hit>, turrets: List<String>): String = buildString {
@@ -95,10 +96,9 @@ object DeathReport {
 
     private fun turretsInRange(unit: Unit): List<String> {
         val out = Seq<Building>()
-        for (data in state.teams.present) {
-            if (data.team === unit.team || data.team === Team.derelict) continue
+        eachEnemyTeam(unit.team) { data ->
             data.buildings.each { b ->
-                if (b is BaseTurretBuild && !b.inFogTo(unit.team) && (if (unit.isFlying) b.targetAir() else b.targetGround()) && b.canShoot() && b.within(unit, b.range() + unit.hitSize / 2f)) out.add(b)
+                if (b is BaseTurretBuild && !b.inFogTo(unit.team) && b.canHit(unit.isFlying) && b.within(unit, b.range() + unit.hitSize / 2f)) out.add(b)
             }
         }
         out.sort { b -> b.dst2(unit) }

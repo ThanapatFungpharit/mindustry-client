@@ -10,6 +10,7 @@ import arc.scene.ui.*;
 import arc.scene.ui.layout.*;
 import arc.struct.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.gen.*;
 import mindustry.graphics.*;
 import mindustry.input.*;
@@ -35,10 +36,11 @@ public class KeybindDialog extends Dialog{
     public KeybindDialog(){
         super(bundle.get("keybind.title"));
         addCloseButton();
+        for(var child : buttons.getChildren()) if(child instanceof TextButton b) ClientTheme.alignToIcon(b); // Client related
         setFillParent(true);
-        title.setAlignment(Align.center);
+        title.setAlignment(ClientTheme.enabled() ? Align.left : Align.center); // Client related
         titleTable.row();
-        titleTable.add(new Image()).growX().height(3f).pad(4f).get().setColor(Pal.accent);
+        titleTable.add(new Image()).growX().height(ClientTheme.enabled() ? 2f : 3f).pad(4f).get().setColor(ClientTheme.rule());
         bindsTable = new Table();
         ScrollPane pane = new ScrollPane(bindsTable);
         pane.setFadeScrollBars(false);
@@ -59,7 +61,7 @@ public class KeybindDialog extends Dialog{
                 searchCombo = combo;
                 field.setText(searchText = "");
                 rebuildBinds();
-            })).height(40f).padLeft(6f).margin(8f);
+            })).height(40f).padLeft(6f).margin(8f).with(ClientTheme::alignToIcon);
 
             table.check("@client.keybind.changed", b -> {
                 onlyChanged = b;
@@ -128,7 +130,7 @@ public class KeybindDialog extends Dialog{
 
             if(currentCategory != null && !currentCategory.equals(lastCategory)){
                 table.add(categoryName).color(Color.gray).colspan(6).pad(10).padBottom(4).row();
-                table.image().color(Color.gray).fillX().height(3).pad(6).colspan(6).padTop(0).padBottom(10).row();
+                table.image().color(ClientTheme.enabled() ? ClientTheme.hover : Color.gray).fillX().height(ClientTheme.enabled() ? 2 : 3).pad(6).colspan(6).padTop(0).padBottom(10).row();
                 lastCategory = currentCategory;
             }
 

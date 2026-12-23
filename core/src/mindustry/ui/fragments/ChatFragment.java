@@ -49,7 +49,7 @@ public class ChatFragment extends Table{
 
     public Seq<Autocompleteable> completion = new Seq<>(); // FINISHME: The autocompletion system is awful.
     private int completionPos = -1;
-    private static final Color hoverColor = Color.sky.cpy().mul(0.5f);
+    private final Color hoverColor = ClientTheme.hud() ? ClientTheme.hover.cpy() : Color.sky.cpy().mul(0.5f); // Client related
 
     public ChatFragment(){
         super();
@@ -137,7 +137,8 @@ public class ChatFragment extends Table{
     }
 
     private void setup(){
-        uploadStyle.imageCheckedColor = Pal.accent;
+        if(ClientTheme.hud()) shadowColor.set(ClientTheme.surface).a(0.8f); // Client related
+        uploadStyle.imageCheckedColor = ClientTheme.heading();
 
         fieldlabel.setStyle(new LabelStyle(fieldlabel.getStyle()));
         fieldlabel.getStyle().font = font;
@@ -196,7 +197,8 @@ public class ChatFragment extends Table{
 
         bottom().left().marginBottom(offsety).marginLeft(offsetx * 2).add(fieldlabel).padBottom(6f);
 
-        add(chatfield).padBottom(offsety).padLeft(offsetx).growX().padRight(offsetx).height(28);
+        var field = add(chatfield).padBottom(offsety).padLeft(offsetx).growX().padRight(offsetx).height(28);
+        if(ClientTheme.hud()) field.maxWidth(630f).left(); // Client related
 
         if(Vars.mobile){
             marginBottom(105f);
@@ -249,7 +251,10 @@ public class ChatFragment extends Table{
 
         Draw.color(shadowColor);
 
-        if(shown){
+        if(shown && ClientTheme.hud()){ // Client related: as wide as the messages above it
+            Draw.color();
+            ClientTheme.hudPanel.draw(offsetx, chatfield.y + scene.marginBottom - Scl.scl(2f), textWidth + Scl.scl(4f), chatfield.getHeight() + Scl.scl(4f));
+        }else if(shown){
             rect(offsetx, chatfield.y + scene.marginBottom, chatfield.getWidth() + 15f, chatfield.getHeight() - 1);
         }
 
@@ -406,7 +411,8 @@ public class ChatFragment extends Table{
         width += pad * 2f;
 
         float x = chatfield.x - pad, y = fieldY + chatfield.getHeight() + Scl.scl(4f);
-        Draw.color(0f, 0f, 0f, 0.85f); //mostly opaque, since this covers chat messages
+        if(ClientTheme.hud()) Draw.color(ClientTheme.surface);
+        else Draw.color(0f, 0f, 0f, 0.85f); //mostly opaque, since this covers chat messages
         rect(x, y, width, rowHeight * completion.size);
         Draw.color(hoverColor);
         rect(x, y + rowHeight * (completion.size - 1 - selected), width, rowHeight);

@@ -9,7 +9,7 @@ import mindustry.graphics.*;
 import mindustry.ui.*;
 
 public class StupidMarkupParser {
-    private static final LabelStyle headingStyle = new LabelStyle(Fonts.def, Pal.accent);
+    private static final LabelStyle headingStyle = new LabelStyle(Fonts.def, ClientTheme.heading());
     private static final LabelStyle itemStyle = new LabelStyle(Fonts.def, Color.lightGray);
 
     public static Table format(String input) {

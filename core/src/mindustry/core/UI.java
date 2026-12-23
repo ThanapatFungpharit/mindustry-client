@@ -355,9 +355,10 @@ public class UI implements ApplicationListener, Loadable{
             }});
         }else{
             new Dialog(titleText){{
-                cont.image().width(400f).pad(2).height(4f).color(Pal.accent);
+                cont.image().width(400f).pad(2).height(ClientTheme.enabled() ? 2f : 4f).color(ClientTheme.rule()); // Client related
                 cont.row();
-                cont.add(text).row();
+                cont.add(text).align(ClientTheme.messageAlign()).row();
+                if(ClientTheme.enabled()) buttons.right();
                 TextFieldFilter filter = numbers ? TextFieldFilter.digitsOnly : (f, c) -> true;
                 TextField field = cont.field(def, t -> {}).size(400f, 50f).get();
                 field.setMaxLength(textLength);
@@ -370,7 +371,7 @@ public class UI implements ApplicationListener, Loadable{
                 buttons.button("@ok", () -> {
                     confirmed.get(field.getText());
                     hide();
-                }).disabled(b -> !allowEmpty && field.getText().isEmpty());
+                }).disabled(b -> !allowEmpty && field.getText().isEmpty()).with(ClientTheme::makePrimary); // Client related
 
                 keyDown(KeyCode.enter, () -> {
                     String text = field.getText();
@@ -547,6 +548,10 @@ public class UI implements ApplicationListener, Loadable{
     }
 
     public void showErrorMessage(String text){
+        if(ClientTheme.enabled()){ // Client related: a plate like every other message instead of a whole screen
+            showText("@error.title", text);
+            return;
+        }
         new Dialog(""){{
             setFillParent(true);
             cont.margin(15f);
@@ -574,9 +579,9 @@ public class UI implements ApplicationListener, Loadable{
 
             setFillParent(true);
             cont.margin(15);
-            cont.add("@error.title").colspan(2);
+            cont.add("@error.title").colspan(2).with(ClientTheme::makeTitle); // Client related
             cont.row();
-            cont.image().width(300f).pad(2).colspan(2).height(4f).color(Color.scarlet);
+            cont.image().width(300f).pad(2).colspan(2).height(ClientTheme.enabled() ? 2f : 4f).color(ClientTheme.enabled() ? ClientTheme.danger : Color.scarlet); // Client related
             cont.row();
             cont.add((text.startsWith("@") ? Core.bundle.get(text.substring(1)) : text) + (message == null ? "" : "\n[lightgray](" + message + ")")).colspan(2).wrap().growX().center().get().setAlignment(Align.center);
             cont.row();
@@ -598,9 +603,10 @@ public class UI implements ApplicationListener, Loadable{
     public void showText(String titleText, String text, int align){
         new Dialog(titleText){{
             cont.row();
-            cont.image().width(400f).pad(2).colspan(2).height(4f).color(Pal.accent);
+            cont.image().width(400f).pad(2).colspan(2).height(ClientTheme.enabled() ? 2f : 4f).color(ClientTheme.rule()); // Client related
             cont.row();
-            cont.add(text).width(400f).wrap().get().setAlignment(align, align);
+            int side = align == Align.center ? ClientTheme.messageAlign() : align; // Client related
+            cont.add(text).width(400f).wrap().get().setAlignment(side, side);
             cont.row();
             buttons.button("@ok", this::hide).size(110, 50).pad(4);
             closeOnBack();
@@ -619,7 +625,7 @@ public class UI implements ApplicationListener, Loadable{
         new Dialog(titleText){{
             cont.margin(10).add(text);
             titleTable.row();
-            titleTable.image().color(Pal.accent).height(3f).growX().pad(2f);
+            titleTable.image().color(ClientTheme.rule()).height(ClientTheme.enabled() ? 2f : 3f).growX().pad(2f);
             buttons.button("@ok", this::hide).size(110, 50).pad(4);
             closeOnBack();
         }}.show();
@@ -635,14 +641,15 @@ public class UI implements ApplicationListener, Loadable{
 
     public void showConfirm(String title, String text, Boolp hide, Runnable confirmed){
         BaseDialog dialog = new BaseDialog(title);
-        dialog.cont.add(text).width(mobile ? 400f : 500f).wrap().pad(4f).get().setAlignment(Align.center, Align.center);
+        dialog.cont.add(text).width(mobile ? 400f : 500f).wrap().pad(4f).get().setAlignment(ClientTheme.messageAlign()); // Client related
+        if(ClientTheme.enabled()) dialog.buttons.right();
         dialog.buttons.defaults().size(200f, 54f).pad(2f);
         dialog.setFillParent(false);
         dialog.buttons.button("@cancel", Icon.cancel, dialog::hide);
         dialog.buttons.button("@ok", Icon.ok, () -> {
             dialog.hide();
             confirmed.run();
-        });
+        }).with(ClientTheme::makePrimary); // Client related
         if(hide != null){
             dialog.update(() -> {
                 if(hide.get()){
@@ -660,7 +667,8 @@ public class UI implements ApplicationListener, Loadable{
 
     public void showCustomConfirm(String title, String text, String yes, String no, Runnable confirmed, Runnable denied){
         BaseDialog dialog = new BaseDialog(title);
-        dialog.cont.add(text).width(mobile ? 400f : 500f).wrap().pad(4f).get().setAlignment(Align.center, Align.center);
+        dialog.cont.add(text).width(mobile ? 400f : 500f).wrap().pad(4f).get().setAlignment(ClientTheme.messageAlign()); // Client related
+        if(ClientTheme.enabled()) dialog.buttons.right();
         dialog.buttons.defaults().size(200f, 54f).pad(2f);
         dialog.setFillParent(false);
         dialog.buttons.button(no, () -> {
@@ -670,7 +678,7 @@ public class UI implements ApplicationListener, Loadable{
         dialog.buttons.button(yes, () -> {
             dialog.hide();
             confirmed.run();
-        });
+        }).with(ClientTheme::makePrimary); // Client related
         dialog.keyDown(KeyCode.escape, dialog::hide);
         dialog.keyDown(KeyCode.back, dialog::hide);
         dialog.show();

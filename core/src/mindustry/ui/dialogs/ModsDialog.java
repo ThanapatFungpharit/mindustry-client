@@ -204,6 +204,7 @@ public class ModsDialog extends BaseDialog{
             }).margin(margin);
 
             buttons.button("@mods.browser", Icon.menu, style, () -> browser.show()).margin(margin);
+            for(var child : buttons.getChildren()) if(child instanceof TextButton b) ClientTheme.alignToIcon(b); // Client related
         }).width(w);
 
         cont.row();
@@ -252,14 +253,14 @@ public class ModsDialog extends BaseDialog{
                                             }
                                         });
                                     }
-                                    b.border(Pal.accent);
+                                    b.border(ClientTheme.enabled() ? ClientTheme.hover : Pal.accent); // Client related
                                 });
 
                                 title1.table(text -> {
                                     boolean hideDisabled = !mod.isSupported() || mod.hasUnmetDependencies() || mod.hasContentErrors();
                                     String shortDesc = mod.meta.shortDescription();
 
-                                    text.add("[accent]" + Strings.stripColors(mod.meta.displayName) + "\n"
+                                    text.add((ClientTheme.enabled() ? "[white]" : "[accent]") + Strings.stripColors(mod.meta.displayName) + "\n"
                                         + (mod.enabled() || hideDisabled ? (shortDesc.length() > 0 ? "[lightgray]" + shortDesc : "") : Core.bundle.get(mod.failed() ? "mod.failed" : "mod.disabled")))
                                     .ellipsis(true).top().width(300f).growX().left();
 

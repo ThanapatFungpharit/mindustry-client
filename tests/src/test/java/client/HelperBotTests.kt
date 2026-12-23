@@ -19,7 +19,10 @@ import test.ApplicationTests
 /** Auto transfer, its deposit planning, and the helper bots' identities and build plans. */
 class HelperBotTests {
     companion object {
-        @BeforeAll @JvmStatic fun launch() = ApplicationTests.launchApplication(false)
+        @BeforeAll @JvmStatic fun launch() {
+            ApplicationTests.launchApplication(false)
+            mindustry.client.ClientSettings.registerDefaults()
+        }
     }
 
     /** Carries actions out like a server would and remembers them. */

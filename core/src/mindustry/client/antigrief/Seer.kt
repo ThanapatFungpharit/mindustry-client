@@ -4,6 +4,7 @@ import arc.*
 import arc.struct.*
 import arc.util.*
 import mindustry.*
+import mindustry.client.utils.*
 import mindustry.game.*
 import mindustry.gen.*
 import mindustry.world.*
@@ -24,9 +25,6 @@ object Seer {
     private const val MERGE_MS = 10_000L
     private const val MAX_EVENTS = 300
 
-    // The settings only register their defaults while the experimental settings are shown
-    private fun setting(name: String, default: Int) = Core.settings.getInt(name, default)
-
     fun init() {
         Events.on(EventType.ConfigEvent::class.java) {
             if (it.player != null && it.player != Vars.player && it.tile?.tile != null) blockConfig(it.player, it.tile.tile, it.value)
@@ -44,7 +42,7 @@ object Seer {
 
     fun update() {
         // per 30 seconds * 60 frames
-        val interval = setting("seer-scoredecayinterval", 1) // 0 never decays
+        val interval = Core.settings.getInt("seer-scoredecayinterval") // 0 never decays
         if (Core.settings.getBool("seer-scoring") && interval > 0 && timer[interval * 1800f]) {
             decayScores()
         }
@@ -74,13 +72,11 @@ object Seer {
     }
 
     private fun warnIfNeeded(data: PlayerData, player: Player) {
-        val warn = setting("seer-warnthreshold", 10)
-        if (Core.settings.getBool("seer-warnings") && data.score >= warn && Time.timeSinceMillis(data.lastWarned) > WARN_COOLDOWN_MS) {
-            data.lastWarned = Time.millis()
+        val warn = Core.settings.getInt("seer-warnthreshold")
+        if (Core.settings.getBool("seer-warnings") && data.score >= warn && data.warnings.ready()) {
             Vars.player.sendMessage(Core.bundle.format("client.seer.warning", player.coloredName(), Strings.autoFixed(data.score, 1)))
         }
-        if (Core.settings.getBool("seer-autokick") && data.score >= setting("seer-autokickthreshold", 20) && Time.timeSinceMillis(data.lastKicked) > KICK_COOLDOWN_MS) {
-            data.lastKicked = Time.millis()
+        if (Core.settings.getBool("seer-autokick") && data.score >= Core.settings.getInt("seer-autokickthreshold") && data.kicks.ready()) {
             Call.sendChatMessage("/votekick #${player.id}")
         }
     }
@@ -92,12 +88,12 @@ object Seer {
         if (Time.timeSinceMillis(data.lastReactor) < MERGE_MS) { data.lastReactor = Time.millis(); return }
         data.lastReactor = Time.millis()
         val plan = player.unit()?.buildPlan()
-        record(player, "reactor", setting("seer-reactorscore", 8) * distance / setting("seer-reactordistance", 5).coerceAtLeast(1), plan?.x ?: player.tileX(), plan?.y ?: player.tileY())
+        record(player, "reactor", Core.settings.getInt("seer-reactorscore") * distance / Core.settings.getInt("seer-reactordistance").coerceAtLeast(1), plan?.x ?: player.tileX(), plan?.y ?: player.tileY())
     }
 
     fun blockConfig(player: Player, tile: Tile, config: Any?) {
         if (!Core.settings.getBool("seer-enabled")) return
-        val points = setting("seer-configscore", 3) * tile.dst(player) / (setting("seer-configdistance", 20).coerceAtLeast(1) * 5f) // 5f per config score
+        val points = Core.settings.getInt("seer-configscore") * tile.dst(player) / (Core.settings.getInt("seer-configdistance").coerceAtLeast(1) * 5f) // 5f per config score
         record(player, "config", points, tile.x.toInt(), tile.y.toInt())
         if (tile.block() is LogicBlock && config != null) handleLogicConfig(player, tile, config)
     }
@@ -116,17 +112,17 @@ object Seer {
                     if (version == 0) {
                         //old version just had links, ignore those
                         for (i in 0 until total) stream.readInt()
-                    } else if (total >= setting("seer-proclinkthreshold", 20)) procLinkSpam(player, tile)
+                    } else if (total >= Core.settings.getInt("seer-proclinkthreshold")) procLinkSpam(player, tile)
                 }
             } catch (_: Exception) {} // Do nothing about it if its malformed data
         } else if (config is Int) {
             if (!(tile.block() as LogicBlock).accessible()) return // Ignore if world proc
             val entity = tile.build as LogicBlock.LogicBuild // For simplicity sake
-            if (entity.links.size + 1 >= setting("seer-proclinkthreshold", 20)) procLinkSpam(player, tile)
+            if (entity.links.size + 1 >= Core.settings.getInt("seer-proclinkthreshold")) procLinkSpam(player, tile)
         }
     }
 
-    private fun procLinkSpam(player: Player, tile: Tile) = record(player, "proclinks", setting("seer-proclinkscore", 10).toFloat(), tile.x.toInt(), tile.y.toInt())
+    private fun procLinkSpam(player: Player, tile: Tile) = record(player, "proclinks", Core.settings.getInt("seer-proclinkscore").toFloat(), tile.x.toInt(), tile.y.toInt())
 
     /** Something a player did that counted toward their score, [count] times in a row. */
     class Event(var time: Instant, val action: String, var points: Float, val x: Int, val y: Int) {
@@ -142,8 +138,8 @@ object Seer {
         var score: Float = 0f
         /** What they did, oldest first */
         val events = Seq<Event>()
-        internal var lastWarned = 0L
-        internal var lastKicked = 0L
+        internal val warnings = Cooldown(WARN_COOLDOWN_MS)
+        internal val kicks = Cooldown(KICK_COOLDOWN_MS)
         internal var lastReactor = 0L
 
         fun add(event: Event) {

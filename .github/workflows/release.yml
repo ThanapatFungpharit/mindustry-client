@@ -83,7 +83,7 @@ jobs:
           tag_name: ${{ github.ref }}
           release_name: Release ${{ env.VERSION }} (${{ steps.time.outputs.formattedTime }})
           body: | # The release body with the latest set of changes from the changelog
-            # null (${{ env.VERSION }})
+            # Null Client (${{ env.VERSION }})
             ### Steam installation instructions [here](../../#steam)
             ## Latest Changelog (May be out of date)
             ${{ env.CHANGELOG }}

@@ -115,7 +115,7 @@ object CoreRates {
             if (worst == null || time > worstTime || (time == worstTime && missing > worstMissing)) { worst = entry.key; worstTime = time; worstMissing = missing }
         }
         val item = worst ?: return null
-        val name = (if (item.hasEmoji()) item.emoji() + " " else "") + item.localizedName
+        val name = item.iconName
         return if (worstTime.isInfinite()) Core.bundle.format("client.queueforecast.never", worstMissing, name)
         else Core.bundle.format("client.queueforecast.time", clock(worstTime), worstMissing, name)
     }

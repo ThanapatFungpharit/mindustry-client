@@ -18,12 +18,14 @@ public class TileInfoFragment extends Table {
     private static final int displayLogs = 7; // Number of logs to display
 
     public TileInfoFragment() { // FINISHME: Rewrite this in a non horrible way in kotlin, this is horrendous
-        setBackground(Tex.wavepane);
-        marginRight(6);
+        boolean panel = ClientTheme.hud();
+        setBackground(panel ? ClientTheme.hudPanel : Tex.wavepane);
+        if (!panel) marginRight(6);
         Image img = new Image();
-        add(img).size(63).padRight(6);
+        add(img).size(panel ? 40 : 63).padRight(6);
         Label label = new Label("");
-        add(label).height(126);
+        var cell = add(label);
+        if (!panel) cell.height(126); // The panel is only as tall as its logs
         visible(() -> Core.settings.getBool("tilehud"));
         var builder = new StringBuilder();
         update(() -> {

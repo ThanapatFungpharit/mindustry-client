@@ -123,7 +123,7 @@ public class BridgeDrill {
         // tiles of this drill type, so the new drills never push a chain past what one bridge line can carry.
         IntIntMap chainOf = new IntIntMap(); // existing root -> chain end
         IntIntMap chainBudget = new IntIntMap(); // chain end -> ore tiles it can still take
-        if (Core.settings.getBool("autodrill-link-existing-bridges", false)) {
+        if (Core.settings.getBool("autodrill-link-existing-bridges")) {
             addExistingBridges(nodes, roots, team, range, drill, source.drop(), bridge, chainOf, chainBudget);
         }
 
@@ -284,7 +284,7 @@ public class BridgeDrill {
 
     /** How many outlets the drills need so no bridge chain is overloaded; 1 when multiple outlets are disabled. */
     private static int outletCount(IntIntMap drillOres, Drill drill, Item item, ItemBridge bridge) {
-        if (item == null || !Core.settings.getBool("autodrill-multiple-outlets", true)) return 1;
+        if (item == null || !Core.settings.getBool("autodrill-multiple-outlets")) return 1;
         int ores = 0;
         for (IntIntMap.Entry e : drillOres) ores += e.value;
         float rate = 60f / drill.getDrillTime(item) * ores; // items/second of the whole patch

@@ -41,7 +41,7 @@ object MultiClient {
      */
     const val MAX_BOTS = 6
 
-    val maxBots get() = Core.settings.getInt("multiclient-max", 4).coerceIn(1, MAX_BOTS)
+    val maxBots get() = Core.settings.getInt("multiclient-max").coerceIn(1, MAX_BOTS)
 
     /** Whether [unit] is controlled by one of our helper bots. */
     @JvmStatic
@@ -52,7 +52,7 @@ object MultiClient {
 
     fun init() {
         // Settings saved by older versions may name a mode that no longer exists (follow, build...): those fall back to AUTO
-        mode = Mode.entries.find { it.name.equals(Core.settings.getString("multiclient-mode", "auto"), true) } ?: Mode.AUTO
+        mode = Mode.entries.find { it.name.equals(Core.settings.getString("multiclient-mode"), true) } ?: Mode.AUTO
         Events.on(ClientServerConnectEvent::class.java) {
             removeAll("main client changed server")
             ip = it.ip

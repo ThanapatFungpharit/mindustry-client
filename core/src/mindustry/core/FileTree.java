@@ -13,6 +13,7 @@ import arc.util.io.*;
 import mindustry.*;
 import mindustry.gen.*;
 
+import java.io.*;
 import java.net.*;
 import java.util.*;
 
@@ -117,8 +118,7 @@ public class FileTree implements FileHandleResolver{
             sound.setBus(Vars.control.sound.uiBus);
         }
 
-        if(fi.exists()){ // Local copy. Assumed to be up-to-date
-            audio.load(fi);
+        if(fi.exists() && tryLoad(audio, fi, false)){ // Local copy. Assumed to be up-to-date
             Log.debug("Loaded @ @ locally", clazz, fi.nameWithoutExtension());
             return;
         }
@@ -126,9 +126,11 @@ public class FileTree implements FileHandleResolver{
         var cached = Core.settings.getDataDirectory().child("cache").child(audio instanceof Sound ? path : fi.nameWithoutExtension() + "__" + length + "." + fi.extension()); // See Music#load
 
         if(!outdated() && cached.exists() && cached.length() == length){ // Cached up-to-date copy
-            audio.load(cached, true);
-            Log.debug("Loaded @ @ from cache", clazz, fi.nameWithoutExtension());
-            return;
+            if(tryLoad(audio, cached, true)){
+                Log.debug("Loaded @ @ from cache", clazz, fi.nameWithoutExtension());
+                return;
+            }
+            cached.delete(); // Corrupted despite the correct length, download it again
         }
 
         if(!Core.settings.getBool("download" + clazz.toLowerCase())) { // Automatic downloading of music and sound can be disabled
@@ -150,7 +152,10 @@ public class FileTree implements FileHandleResolver{
                 write.close();
                 Log.debug("Finished downloading @ @", clazz, fi.name());
             }
-            audio.load(cached, true);
+            if(!tryLoad(audio, cached, true)){
+                cached.delete(); // Never keep a broken file, the retry would reuse it
+                throw new IOException("Downloaded audio could not be loaded: " + path);
+            }
             Log.debug("Loaded @ @ from cache after downloading", clazz, fi.name());
         };
 //        FINISHME: Making a get request to the line below would be beneficial as we could compare hashes but that would require a backup for exceeding rate limits (would also be done by directory as it would save many requests)
@@ -162,7 +167,7 @@ public class FileTree implements FileHandleResolver{
                     if(!notified) Vars.ui.showErrorMessage("@client.audiofail"); // Display at most one dialog
                     notified = true;
                 });
-                if(cached.exists()) audio.load(cached, true);// Use outdated cached audio if it exists, it's better than silence
+                if(cached.exists()) tryLoad(audio, cached, true); // Use outdated cached audio if it exists, it's better than silence
                 return;
             }
             Log.debug("@ downloading failed for @ retrying", clazz, fi.name());
@@ -172,6 +177,25 @@ public class FileTree implements FileHandleResolver{
         });
         Log.debug("Downloading @ @", clazz, fi.name());
         req.submit(writeDownloadedAudio);
+    }
+
+    /** Loads [audio] from [file], a broken file is logged instead of stopping the rest of the audio from loading. */
+    private static boolean tryLoad(DownloadableAudio audio, Fi file, boolean alreadyRenamed){
+        try{
+            if(audio instanceof Sound sound){
+                // Only lazy loading applies the parameters set before loading (see SoundPriority), and load() replaces maxConcurrent with the default
+                int maxConcurrent = Reflect.get(AudioSource.class, sound, "maxConcurrent");
+                sound.load(file, alreadyRenamed);
+                if(maxConcurrent != 0) sound.setMaxConcurrent(maxConcurrent);
+                Reflect.invoke(AudioSource.class, sound, "setParamsAfterLoad", new Object[0]);
+            }else{
+                audio.load(file, alreadyRenamed);
+            }
+            return true;
+        }catch(Throwable t){
+            Log.err("Failed to load audio file " + file, t);
+            return false;
+        }
     }
 
     public static @Nullable String getAudioPath(String name){

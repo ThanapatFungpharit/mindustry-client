@@ -8,7 +8,6 @@ import arc.math.*;
 import arc.math.geom.*;
 import arc.struct.*;
 import arc.util.*;
-import mindustry.*;
 
 import static mindustry.Vars.*;
 
@@ -16,12 +15,20 @@ import static mindustry.Vars.*;
 public class LightRenderer{
     private static final int scaling = 4;
 
-    private float[] vertices = new float[24];
+    private final float[] vertices = new float[24 * 3];
     private FrameBuffer buffer = new FrameBuffer();
     private Seq<Runnable> lights = new Seq<>();
     private Seq<CircleLight> circles = new Seq<>(CircleLight.class);
     private int circleIndex = 0;
-    private TextureRegion circleRegion;
+    private TextureRegion circleRegion, lineEndRegion, lineMidRegion;
+
+    // Client related: region and line lights are pooled like circles, and lights outside of the camera are not drawn
+    private final Seq<RegionLight> regions = new Seq<>(RegionLight.class);
+    private final Seq<LineLight> lines = new Seq<>(LineLight.class);
+    private int regionIndex = 0, lineIndex = 0;
+    private final Rect view = new Rect();
+    /** Cached value of the "lighting" setting, refreshed every time lights are drawn. */
+    private boolean settingEnabled = true;
 
     public void add(Runnable run){
         if(!enabled()) return;
@@ -30,9 +37,7 @@ public class LightRenderer{
     }
 
     public void add(float x, float y, float radius, Color color, float opacity){
-        if(!enabled() || radius <= 0f) return;
-
-        //TODO: clipping.
+        if(radius <= 0f || opacity <= 0f || !enabled()) return;
 
         float res = Color.toFloatBits(color.r, color.g, color.b, opacity);
 
@@ -52,149 +57,111 @@ public class LightRenderer{
     public void add(float x, float y, TextureRegion region, float rotation, Color color, float opacity){
         if(!enabled()) return;
 
-        float res = color.toFloatBits();
-        float xscl = Draw.xscl, yscl = Draw.yscl;
-        add(() -> {
-            Draw.color(res);
-            Draw.alpha(opacity);
-            Draw.scl(xscl, yscl);
-            Draw.rect(region, x, y, rotation);
-            Draw.scl();
-        });
+        if(regions.size <= regionIndex) regions.add(new RegionLight());
+
+        var light = regions.items[regionIndex++];
+        light.region = region;
+        light.x = x;
+        light.y = y;
+        light.rotation = rotation;
+        light.color = Color.toFloatBits(color.r, color.g, color.b, Mathf.clamp(opacity));
+        light.xscl = Draw.xscl;
+        light.yscl = Draw.yscl;
+        lights.add(light);
     }
 
     public void line(float x, float y, float x2, float y2, float stroke, Color tint, float alpha){
-        if(!enabled()) return;
+        if(alpha <= 0f || !enabled()) return;
 
-        add(() -> {
-            Draw.color(tint, alpha);
+        if(lines.size <= lineIndex) lines.add(new LineLight());
 
-            float rot = Mathf.angleExact(x2 - x, y2 - y);
-            TextureRegion ledge = Core.atlas.find("circle-end"), lmid = Core.atlas.find("circle-mid");
+        var light = lines.items[lineIndex++];
+        light.x = x;
+        light.y = y;
+        light.x2 = x2;
+        light.y2 = y2;
+        light.stroke = stroke;
+        light.color = Color.toFloatBits(tint.r, tint.g, tint.b, Mathf.clamp(alpha));
+        lights.add(light);
+    }
 
-            float color = Draw.getColorPacked();
-            float u = lmid.u;
-            float v = lmid.v2;
-            float u2 = lmid.u2;
-            float v2 = lmid.v;
+    private void drawLine(LineLight light){
+        float x = light.x, y = light.y, x2 = light.x2, y2 = light.y2, stroke = light.stroke, color = light.color;
 
-            Vec2 v1 = Tmp.v1.trnsExact(rot + 90f, stroke);
-            float lx1 = x - v1.x, ly1 = y - v1.y,
-            lx2 = x + v1.x, ly2 = y + v1.y,
-            lx3 = x2 + v1.x, ly3 = y2 + v1.y,
-            lx4 = x2 - v1.x, ly4 = y2 - v1.y;
+        //the caps extend past both ends by the stroke, diagonally in the worst case
+        float pad = Math.abs(stroke) * 1.5f;
+        if(!view.overlaps(Math.min(x, x2) - pad, Math.min(y, y2) - pad, Math.abs(x2 - x) + pad * 2f, Math.abs(y2 - y) + pad * 2f)) return;
 
-            vertices[0] = lx1;
-            vertices[1] = ly1;
-            vertices[2] = color;
-            vertices[3] = u;
-            vertices[4] = v;
-            vertices[5] = 0;
+        //vector along the line with the length of the stroke; zero-length lines point to the right
+        float len = Mathf.len(x2 - x, y2 - y);
+        float dx = len <= 0f ? stroke : (x2 - x) / len * stroke, dy = len <= 0f ? 0f : (y2 - y) / len * stroke;
 
-            vertices[6] = lx2;
-            vertices[7] = ly2;
-            vertices[8] = color;
-            vertices[9] = u;
-            vertices[10] = v2;
-            vertices[11] = 0;
+        float lx1 = x + dy, ly1 = y - dx,
+        lx2 = x - dy, ly2 = y + dx,
+        lx3 = x2 - dy, ly3 = y2 + dx,
+        lx4 = x2 + dy, ly4 = y2 - dx;
 
-            vertices[12] = lx3;
-            vertices[13] = ly3;
-            vertices[14] = color;
-            vertices[15] = u2;
-            vertices[16] = v2;
-            vertices[17] = 0;
+        quad(0, lineMidRegion, color, lx1, ly1, lx2, ly2, lx3, ly3, lx4, ly4);
+        quad(24, lineEndRegion, color, lx4, ly4, lx3, ly3, lx3 + dx, ly3 + dy, lx4 + dx, ly4 + dy);
+        quad(48, lineEndRegion, color, lx2, ly2, lx1, ly1, lx1 - dx, ly1 - dy, lx2 - dx, ly2 - dy);
 
-            vertices[18] = lx4;
-            vertices[19] = ly4;
-            vertices[20] = color;
-            vertices[21] = u2;
-            vertices[22] = v;
-            vertices[23] = 0;
+        Draw.vert(lineEndRegion.texture, vertices, 0, vertices.length);
+    }
 
-            Draw.vert(ledge.texture, vertices, 0, vertices.length);
+    private void quad(int i, TextureRegion region, float color, float x1, float y1, float x2, float y2, float x3, float y3, float x4, float y4){
+        float u = region.u, v = region.v2, u2 = region.u2, v2 = region.v;
+        vertex(i, x1, y1, color, u, v);
+        vertex(i + 6, x2, y2, color, u, v2);
+        vertex(i + 12, x3, y3, color, u2, v2);
+        vertex(i + 18, x4, y4, color, u2, v);
+    }
 
-            Vec2 v3 = Tmp.v2.trnsExact(rot, stroke);
+    private void vertex(int i, float x, float y, float color, float u, float v){
+        //the last component (mix color) is always 0
+        vertices[i] = x;
+        vertices[i + 1] = y;
+        vertices[i + 2] = color;
+        vertices[i + 3] = u;
+        vertices[i + 4] = v;
+    }
 
-            u = ledge.u;
-            v = ledge.v2;
-            u2 = ledge.u2;
-            v2 = ledge.v;
+    private void drawRegion(RegionLight light){
+        var region = light.region;
+        light.region = null;
 
-            vertices[0] = lx4;
-            vertices[1] = ly4;
-            vertices[2] = color;
-            vertices[3] = u;
-            vertices[4] = v;
-            vertices[5] = 0;
+        //half of width + height is always at least as large as half of the diagonal, so this works for any rotation
+        float size = Math.abs(region.width * region.scl() * light.xscl) + Math.abs(region.height * region.scl() * light.yscl);
+        if(!view.overlaps(light.x - size / 2f, light.y - size / 2f, size, size)) return;
 
-            vertices[6] = lx3;
-            vertices[7] = ly3;
-            vertices[8] = color;
-            vertices[9] = u;
-            vertices[10] = v2;
-            vertices[11] = 0;
+        Draw.color(light.color);
+        Draw.scl(light.xscl, light.yscl);
+        Draw.rect(region, light.x, light.y, light.rotation);
+        Draw.scl();
+    }
 
-            vertices[12] = lx3 + v3.x;
-            vertices[13] = ly3 + v3.y;
-            vertices[14] = color;
-            vertices[15] = u2;
-            vertices[16] = v2;
-            vertices[17] = 0;
-
-            vertices[18] = lx4 + v3.x;
-            vertices[19] = ly4 + v3.y;
-            vertices[20] = color;
-            vertices[21] = u2;
-            vertices[22] = v;
-            vertices[23] = 0;
-
-            Draw.vert(ledge.texture, vertices, 0, vertices.length);
-
-            vertices[0] = lx2;
-            vertices[1] = ly2;
-            vertices[2] = color;
-            vertices[3] = u;
-            vertices[4] = v;
-            vertices[5] = 0;
-
-            vertices[6] = lx1;
-            vertices[7] = ly1;
-            vertices[8] = color;
-            vertices[9] = u;
-            vertices[10] = v2;
-            vertices[11] = 0;
-
-            vertices[12] = lx1 - v3.x;
-            vertices[13] = ly1 - v3.y;
-            vertices[14] = color;
-            vertices[15] = u2;
-            vertices[16] = v2;
-            vertices[17] = 0;
-
-            vertices[18] = lx2 - v3.x;
-            vertices[19] = ly2 - v3.y;
-            vertices[20] = color;
-            vertices[21] = u2;
-            vertices[22] = v;
-            vertices[23] = 0;
-
-            Draw.vert(ledge.texture, vertices, 0, vertices.length);
-        });
+    private void clear(){
+        lights.clear();
+        circleIndex = regionIndex = lineIndex = 0;
     }
 
     public boolean enabled(){
-        return state.rules.lighting && state.rules.ambientLight.a > 0.0001f && renderer.drawLight;
+        return settingEnabled && enableLight && state.rules.lighting && state.rules.ambientLight.a > 0.0001f && renderer.drawLight;
     }
 
     public void draw(){
-        if(!Core.settings.getBool("lighting") || !Vars.enableLight){
-            lights.clear();
-            circleIndex = 0;
+        settingEnabled = Core.settings.getBool("lighting");
+        if(!settingEnabled || !enableLight){
+            clear();
             return;
         }
 
-        if(circleRegion == null) circleRegion = Core.atlas.find("circle-shadow");
+        if(circleRegion == null){
+            circleRegion = Core.atlas.find("circle-shadow");
+            lineEndRegion = Core.atlas.find("circle-end");
+            lineMidRegion = Core.atlas.find("circle-mid");
+        }
+
+        Core.camera.bounds(view);
 
         buffer.resize(Core.graphics.getWidth()/scaling, Core.graphics.getHeight()/scaling);
 
@@ -210,6 +177,7 @@ public class LightRenderer{
         }
         for(int i = 0; i < circleIndex; i++){
             var cir = circles.items[i];
+            if(!view.overlaps(cir.x - cir.radius, cir.y - cir.radius, cir.radius * 2, cir.radius * 2)) continue;
             Draw.color(cir.color);
             Draw.rect(circleRegion, cir.x, cir.y, cir.radius * 2, cir.radius * 2);
         }
@@ -222,8 +190,26 @@ public class LightRenderer{
         Shaders.light.ambient.set(state.rules.ambientLight);
         buffer.blit(Shaders.light);
 
-        lights.clear();
-        circleIndex = 0;
+        clear();
+    }
+
+    class RegionLight implements Runnable{
+        TextureRegion region;
+        float x, y, rotation, color, xscl, yscl;
+
+        @Override
+        public void run(){
+            drawRegion(this);
+        }
+    }
+
+    class LineLight implements Runnable{
+        float x, y, x2, y2, stroke, color;
+
+        @Override
+        public void run(){
+            drawLine(this);
+        }
     }
 
     static class CircleLight{

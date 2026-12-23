@@ -17,6 +17,7 @@ import arc.scene.ui.*;
 import arc.scene.ui.layout.*;
 import arc.struct.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.*;
 import mindustry.content.*;
 import mindustry.content.TechTree.*;
@@ -194,7 +195,7 @@ public class PlanetDialog extends BaseDialog implements PlanetInterfaceRenderer{
 
                     diag.cont.button(b -> {
                         b.top();
-                        b.add(planet.localizedName).color(Pal.accent).style(Styles.outlineLabel);
+                        b.add(planet.localizedName).color(ClientTheme.heading()).style(Styles.outlineLabel);
                         b.row();
                         b.image(new TextureRegionDrawable(tex)).grow().scaling(Scaling.fit);
                     }, Styles.togglet, () -> selected[0] = planet).size(mobile ? 220f : 320f).group(group);
@@ -1262,7 +1263,7 @@ public class PlanetDialog extends BaseDialog implements PlanetInterfaceRenderer{
 
                             for(ContentType ctype : defaultContentIcons){
                                 t.row();
-                                t.image().colspan(cols).growX().width(Float.NEGATIVE_INFINITY).height(3f).color(Pal.accent);
+                                t.image().colspan(cols).growX().width(Float.NEGATIVE_INFINITY).height(3f).color(ClientTheme.rule());
                                 t.row();
 
                                 i = 0;
@@ -1285,7 +1286,7 @@ public class PlanetDialog extends BaseDialog implements PlanetInterfaceRenderer{
             }).size(40f).tooltip("@sector.changeicon");
         }).row();
 
-        stable.image().color(Pal.accent).fillX().height(3f).pad(3f).row();
+        stable.image().color(ClientTheme.rule()).fillX().height(3f).pad(3f).row();
 
         boolean locked = isLocked(sector);
 

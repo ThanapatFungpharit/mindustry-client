@@ -29,7 +29,7 @@ enum class CustomMode(
                     if (hasLoaded) return // Only attempt to enable the mod once
                     hasLoaded = true
 
-                    Log.warn("FloodCompat installed but disabled. null will load it at runtime.")
+                    Log.warn("FloodCompat installed but disabled. Null Client will load it at runtime.")
 
                     mods.mods.remove(floodMod)
                     floodMod!!.dispose()
@@ -47,8 +47,9 @@ enum class CustomMode(
                 }
 
                 fun download(update: Boolean = false) { // Downloads and enables the mod
-                    Toast(3f).add(if (update) "Updating" else "Installing" + " FloodCompat")
-                    Log.debug(if (update) "Updating" else "Installing" + " FloodCompat")
+                    val status = (if (update) "Updating" else "Installing") + " FloodCompat"
+                    Notify.toast(status)
+                    Log.debug(status)
                     ui.mods.githubImportMod(floodCompatRepo, true, null, false, floodMod?.meta?.version) {
                         val new = mods.mods.last { it.name == "floodcompat"} // newly downloaded flood compat if any
                         val installed = !update || new != floodMod
@@ -59,7 +60,7 @@ enum class CustomMode(
                         }
                         val reload = Reflect.get<Boolean>(mods, "requiresReload")
                         Reflect.set(mods, "requiresReload", reload)
-                        if (installed) Toast(3f).add("FloodCompat " + if (update) "updated" else "installed" + " successfully!")
+                        if (installed) Notify.toast("FloodCompat ${if (update) "updated" else "installed"} successfully!")
                         Core.settings.put("mod-floodcompat-enabled", false) // Set as disabled as there's no reason to load it outside of flood gamemode
                         floodMod = mods.getMod("floodcompat") // floodMod is still null from before, set it to the mod we just downloaded
                         enable()
@@ -68,7 +69,7 @@ enum class CustomMode(
 
                 if (floodMod === null) {
                     ui.showConfirm("[scarlet]FloodCompat mod not found!", "Installing the [accent]${floodCompatRepo}[] mod is recommended for a better game experience. Would you like to install it?\nThis will not require a restart.") {
-                        Toast(3f).add("Downloading mod")
+                        Notify.toast("Downloading mod")
                         download()
                     }
                 } else if (!floodMod.enabled()) {

@@ -13,6 +13,7 @@ import arc.scene.ui.TextButton.*;
 import arc.scene.ui.layout.*;
 import arc.struct.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.client.*;
 import mindustry.client.navigation.*;
 import mindustry.client.navigation.AssistPath.*;
@@ -94,7 +95,10 @@ public class PlayerListFragment{
             });
 
             cont.table(Tex.buttonTrans, pane -> {
-                pane.label(this::formatLabel);
+                pane.label(this::formatLabel).with(l -> { // Client related
+                    ClientTheme.makeTitle(l);
+                    if(ClientTheme.enabled()) l.setAlignment(Align.left);
+                }).growX().padLeft(8f);
                 pane.row();
 
                 search = pane.field(null, text -> rebuild()).grow().pad(8).name("search").maxTextLength(maxNameLength).get();
@@ -158,8 +162,8 @@ public class PlayerListFragment{
         var style = new ImageButtonStyle(){{
             down = Styles.none;
             up = Styles.none;
-            imageCheckedColor = Pal.accent;
-            imageDownColor = Pal.accent;
+            imageCheckedColor = ClientTheme.heading();
+            imageDownColor = ClientTheme.heading();
             imageUpColor = Color.white;
             imageOverColor = Color.lightGray;
         }};
@@ -167,7 +171,7 @@ public class PlayerListFragment{
         var ustyle = new ImageButtonStyle(){{
             down = Styles.none;
             up = Styles.none;
-            imageDownColor = Pal.accent;
+            imageDownColor = ClientTheme.heading();
             imageUpColor = Color.white;
             imageOverColor = Color.lightGray;
         }};
@@ -189,8 +193,8 @@ public class PlayerListFragment{
                 @Override
                 public void draw(){
                     super.draw();
-                    Draw.color(showTeams && !Core.settings.getBool("playerliststyle") ? user.team().color : Pal.gray); // FINISHME: The always outline units & always show teams settings interfere with each other.
-                    Fill.crect(x, y, width, 4);
+                    Draw.color(showTeams && !Core.settings.getBool("playerliststyle") ? user.team().color : ClientTheme.enabled() ? ClientTheme.raised : Pal.gray); // FINISHME: The always outline units & always show teams settings interfere with each other.
+                    Fill.crect(x, y, width, ClientTheme.enabled() ? Scl.scl(2f) : 4);
                     Draw.reset();
                 }
             };
@@ -217,7 +221,7 @@ public class PlayerListFragment{
                     } else {
                         if(listener.isOver()){
                             //Square only when hovered
-                            Draw.color(Pal.accent);
+                            Draw.color(ClientTheme.heading());
                             Draw.alpha(parentAlpha);
                             Lines.stroke(Scl.scl(4f));
                             Lines.rect(x, y, width, height);

@@ -8,6 +8,7 @@ import arc.math.geom.*
 import arc.struct.*
 import arc.util.*
 import mindustry.Vars.*
+import mindustry.core.*
 import mindustry.game.EventType.*
 import mindustry.gen.*
 import mindustry.graphics.*
@@ -109,8 +110,15 @@ object CombatOverlays {
         hpScanFrame = Core.graphics.frameId
     }
 
+    /** [Draw.draw] that counts toward [PerfCounter.clientDraw]. */
+    private fun drawTimed(z: Float, draw: Runnable) = Draw.draw(z) {
+        PerfCounter.clientDraw.beginPart()
+        draw.run()
+        PerfCounter.clientDraw.endPart()
+    }
+
     private fun drawBlockHealth() {
-        Draw.draw(Layer.overlayUI) {
+        drawTimed(Layer.overlayUI) {
             if (Core.graphics.frameId - hpScanFrame >= HP_SCAN_FRAMES || !hpScanBounds.contains(bounds)) {
                 scanBlockHealth()
             }
@@ -158,7 +166,7 @@ object CombatOverlays {
     }
 
     private fun drawAimCursors() {
-        Draw.draw(Layer.flyingUnit + 2f) {
+        drawTimed(Layer.flyingUnit + 2f) {
             seen.clear()
 
             for (p in Groups.player) {

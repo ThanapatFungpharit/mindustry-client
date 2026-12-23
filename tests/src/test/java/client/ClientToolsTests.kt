@@ -7,6 +7,7 @@ import arc.struct.*
 import arc.util.*
 import mindustry.Vars.*
 import mindustry.ai.*
+import mindustry.client.*
 import mindustry.client.antigrief.*
 import mindustry.client.multiclient.*
 import mindustry.client.utils.*
@@ -28,6 +29,7 @@ class ClientToolsTests {
 
         @BeforeAll @JvmStatic fun launch() {
             ApplicationTests.launchApplication(false)
+            ClientSettings.registerDefaults()
             oldBundle = Core.bundle
             Core.bundle = I18NBundle.createBundle(Fi("bundles/bundle"), java.util.Locale.ENGLISH) // To check the real texts
         }
@@ -177,6 +179,113 @@ class ClientToolsTests {
         val types = (duo.block as ItemTurret).ammoTypes
         fun dps(item: Item) = types[item].let { it.estimateDPS() * it.reloadMultiplier }
         for (item in types.keys().toSeq()) assertEquals(dps(item) > dps(Items.copper) * 1.6f, AmmoOverlay.betterAmmo(duo) { it == item } != null, item.name)
+    }
+
+    // Building scanner
+
+    private class RecordingScan(override val every: Int = 1) : BuildingScan {
+        val visited = Seq<Building>()
+        var on = true
+        var finished = 0
+        var cleared = 0
+        override fun enabled() = on
+        override fun begin() { visited.clear() }
+        override fun visit(b: Building) { visited.add(b) }
+        override fun finish() { finished++ }
+        override fun clear() { cleared++ }
+    }
+
+    @Test fun scanIsSpreadOverFramesAndVisitsEveryBuildingOnce() {
+        val placed = Seq<Building>()
+        for (x in 0 until 60) placed.add(place(Blocks.conveyor, x, 5))
+        val scan = RecordingScan()
+        val slow = RecordingScan(2)
+        val scanner = BuildingScanner(scan, slow)
+        var before = 0
+        repeat(30) {
+            scanner.update(Team.sharded, 1f)
+            assertEquals(2, scan.visited.size - before)
+            before = scan.visited.size
+        }
+        assertEquals(1, scan.finished)
+        assertEquals(60, scan.visited.size)
+        for (b in placed) assertTrue(scan.visited.contains(b, true))
+        repeat(60) { scanner.update(Team.sharded, 1f) }
+        assertEquals(3, scan.finished)
+        assertEquals(2, slow.finished)
+    }
+
+    @Test fun scanSurvivesRemovalsAndStopsWhenDisabled() {
+        for (x in 0 until 60) place(Blocks.conveyor, x, 5)
+        val removed = world.build(59, 5)
+        val scan = RecordingScan()
+        val scanner = BuildingScanner(scan)
+        scanner.update(Team.sharded, 15f)
+        world.tile(0, 5).setAir() // Already visited: the last building takes its place in the team's list
+        world.tile(59, 5).setAir()
+        scanner.update(Team.sharded, 15f)
+        assertEquals(59, scan.visited.size)
+        assertFalse(scan.visited.contains(removed, true))
+
+        scanner.update(Team.sharded, 15f)
+        scan.on = false
+        val cleared = scan.cleared
+        scanner.update(Team.sharded, 15f)
+        assertEquals(1, scan.finished)
+        assertTrue(scan.cleared > cleared)
+        scan.on = true
+        scanner.update(Team.sharded, 60f) // A slow frame does a whole pass
+        assertEquals(2, scan.finished)
+        assertEquals(58, scan.visited.size)
+    }
+
+    // Shared parts
+
+    @Test fun problemsCountOnceTheyLastAndAreNewOnlyOnce() {
+        val a = place(Blocks.conveyor, 10, 10)
+        val b = place(Blocks.conveyor, 20, 10)
+        val tracker = ProblemTracker<Building>(0L) { it }
+        val oldTime = Time.time
+        fun pass(vararg found: Building) {
+            tracker.begin(60f)
+            for (f in found) tracker.report(f)
+            tracker.finish()
+        }
+        try {
+            pass(a, b)
+            assertTrue(tracker.problems.isEmpty) // Not for long enough
+            Time.time += 61f
+            pass(a)
+            assertEquals(listOf(a), tracker.problems.toList())
+            pass(a, b)
+            assertEquals(listOf(a), tracker.problems.toList()) // b was fine in between, so it starts over
+        } finally {
+            Time.time = oldTime
+        }
+    }
+
+    @Test fun cooldownLetsOneThroughAtATime() {
+        val cooldown = Cooldown(1000)
+        assertTrue(cooldown.ready(5000))
+        assertFalse(cooldown.ready(5500))
+        assertFalse(cooldown.ready(6000))
+        assertTrue(cooldown.ready(6001))
+    }
+
+    @Test fun defaultsAreKnownWithoutTheSettingsMenu() {
+        for ((name, value) in mapOf("starvation-delay" to 10, "circleassistspeed" to 0.25f, "blockfishannoyances" to true, "seer-scoredecay" to 5, "leavecount" to 100))
+            assertEquals(value, Core.settings.getDefault(name), name)
+    }
+
+    /** A default at the place a setting is read would silently win over the one in [ClientSettings]. */
+    @Test fun settingsAreReadWithoutASecondDefault() {
+        val read = Regex("""ettings\.get(?:Bool|Int|Float|String|Long)\("([^"]+)",""")
+        val sources = java.io.File("../src/mindustry/client") // Tests run in core/assets
+        assertTrue(sources.isDirectory, "Can't find the sources from ${java.io.File(".").absolutePath}")
+        val bad = sources.walk().filter { it.extension in setOf("kt", "java") && it.name !in setOf("Migrations.kt", "CursednessLevel.java") }.flatMap { file ->
+            read.findAll(file.readText()).map { it.groupValues[1] }.filter { name -> Core.settings.getDefault(name) != null && name != "name" }.map { "${file.name}: $it" }
+        }.toList()
+        assertEquals(emptyList<String>(), bad)
     }
 
     // Wave readiness

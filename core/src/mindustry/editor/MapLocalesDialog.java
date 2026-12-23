@@ -9,6 +9,7 @@ import arc.scene.ui.TextButton.*;
 import arc.scene.ui.layout.*;
 import arc.scene.utils.*;
 import arc.struct.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.*;
 import mindustry.ctype.*;
 import mindustry.game.*;
@@ -542,7 +543,7 @@ public class MapLocalesDialog extends BaseDialog{
 
                 colTables[i].table(Tex.whitePane, t -> {
                     t.add(loc.getDisplayName(Core.bundle.getLocale())).left().color(Pal.accent).row();
-                    t.image().color(Pal.accent).fillX().row();
+                    t.image().color(ClientTheme.rule()).fillX().row();
 
                     if(status == PropertyStatus.missing){
                         t.table(b ->
@@ -657,7 +658,7 @@ public class MapLocalesDialog extends BaseDialog{
             if(!name.toLowerCase().contains(search)) codes.remove(name);
         }
 
-        if(codes.size > 0) table.image().colspan(cols).growX().width(-1f).height(3f).color(Pal.accent).row();
+        if(codes.size > 0) table.image().colspan(cols).growX().width(-1f).height(3f).color(ClientTheme.rule()).row();
 
         for(var icon : codes){
             String res = (char)icon.value + "";
@@ -674,7 +675,7 @@ public class MapLocalesDialog extends BaseDialog{
             var all = content.getBy(ctype).<UnlockableContent>as().select(u -> u.localizedName.replace(" ", "").toLowerCase().contains(search) && u.uiIcon.found());
 
             table.row();
-            if(all.size > 0) table.image().colspan(cols).growX().width(-1f).height(3f).color(Pal.accent).row();
+            if(all.size > 0) table.image().colspan(cols).growX().width(-1f).height(3f).color(ClientTheme.rule()).row();
 
             i = 0;
             for(UnlockableContent u : all){
@@ -691,7 +692,7 @@ public class MapLocalesDialog extends BaseDialog{
         teams = teams.select(u -> u.localized().toLowerCase().contains(search) && Core.atlas.has("team-" + u.name));
 
         table.row();
-        if(teams.size > 0) table.image().colspan(cols).growX().width(-1f).height(3f).color(Pal.accent).row();
+        if(teams.size > 0) table.image().colspan(cols).growX().width(-1f).height(3f).color(ClientTheme.rule()).row();
 
         for(Team team : teams){
             var region = Core.atlas.find("team-" + team.name);

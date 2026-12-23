@@ -3,13 +3,14 @@ package mindustry.ui;
 import arc.graphics.g2d.*;
 import arc.scene.*;
 import arc.scene.ui.layout.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.graphics.*;
 
 public class WarningBar extends Element{
     public float barWidth = 40f, spacing = barWidth*2, skew = barWidth;
 
     {
-        setColor(Pal.accent);
+        setColor(ClientTheme.enabled() ? ClientTheme.hover : Pal.accent); // Client related
     }
 
     @Override
