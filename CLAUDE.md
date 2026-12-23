@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Null Client: a fork of Anuken's Mindustry (v8 branch) that adds client-side features (antigrief tools, navigation/autopilot, encrypted/signed chat, client commands, etc.). It is a full game fork, not a mod — client code lives inside `core/` and is called directly from patched vanilla classes. Upstream Mindustry releases are periodically merged in (e.g. `Merge tag 'v160.7' into v8`).
+Null Client: a fork of Anuken's Mindustry (v8 branch) that adds client-side features (antigrief tools, navigation/autopilot, encrypted/signed chat, client commands, etc.). It is a full game fork, not a mod — client code lives inside `core/` and is called directly from patched vanilla classes. Upstream Mindustry releases are periodically merged in (e.g. `Merge tag 'v160.9' into v8`).
 
 ## Build / run / test
 
@@ -19,13 +19,15 @@ Requires JDK 25+ (CI uses JDK 25). Run `git submodule update --init --recursive`
 
 If an `Arc` checkout exists next to this repo (`../Arc`, capital A), it is used as an included build instead of jitpack; pass `-PnoLocalArc` to disable. `-PnoKapt` skips the annotation processor.
 
+The Gradle wrapper is pinned to 9.5.1, older than upstream's: the Android Gradle plugin 8.13 in `android/build.gradle` fails on 9.6+, which breaks every task when an Android SDK is configured. Keep the pin when merging until that plugin is upgraded.
+
 ## Architecture
 
 - **Vanilla game code**: `core/src/mindustry/**` (Java). `mindustry.gen.*` (entities like `Unit`, `Building`, `Call` remote methods) is **generated** by the `annotations` processor (via kapt) from `entities/comp/*Comp.java` and `@Remote` methods — edit the component classes, never generated code.
 - **Client code**: `core/src/mindustry/client/` (mix of Kotlin and Java; Kotlin and Java share `core/src`).
   - `Client.kt` (`object Client`): `initialize()` is called from `ClientLauncher` after assets load; `update()` from `core/Logic.java`; `draw()` from `core/Renderer.java` (at `Layer.space`). New client subsystems hook in by being init/updated/drawn from here.
   - `Main.kt` (`object Main : ApplicationListener`): client-to-client communication — `SwitchableCommunicationSystem` (block-config or server-plugin transport), `Packets`, TLS peers, key storage and message signing (`crypto/`). Vanilla code calls into it (e.g. `ChatFragment` → `Main.sign`, `NetClient` → `Main.floatEmbed`).
-  - `ClientVars.java`: global client state/settings (static, Java-friendly).
+  - `ClientVars.java`: global client state/settings (static, Java-friendly). `clientRepo` is the GitHub repository used for updates and links; sounds and music are downloaded from `assetUrl` in `build.gradle`.
   - `Commands.kt`: registers the client chat commands, which live in `commands/`, one file per area (`NavigationCommands.kt`, `LogicCommands.kt`, ...). Add one with `register("name <args>", description) { args, player -> }` in the file it belongs to; descriptions come from `core/assets/bundles/bundle.properties` (`client.command.*`).
   - World drawing goes in an overlay object (`utils/SpawnOverlay.kt`, `RangeOverlay.kt`, `DriverLinkOverlay.kt`, ...) that `Client.draw()` calls, not in `Client.kt` itself.
   - The `ClientUtils.*` functions Java sees come from several files (`ClientUtils.kt`, `Encoding.kt`, `ImageCodec.kt`, `ContentSearch.kt`, `GameLauncher.kt`) joined by `@file:JvmMultifileClass`.

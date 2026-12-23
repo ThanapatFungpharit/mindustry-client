@@ -1137,7 +1137,7 @@ public class SettingsMenuDialog extends BaseDialog{
         }
 
         public void updatePref(){
-            settings.defaults("updateurl", "mindustry-antigrief/mindustry-client-v8-builds");
+            settings.defaults("updateurl", ClientVars.clientRepo);
             if (!Version.updateUrl.isEmpty()) settings.put("updateurl", Version.updateUrl); // overwrites updateurl on every boot, shouldn't be a real issue
             pref(new Setting("updateurl") {
                 boolean urlChanged;
@@ -1165,7 +1165,7 @@ public class SettingsMenuDialog extends BaseDialog{
                             urlChanged = true;
                             settings.put(name, text);
                             if(text.isEmpty()) settings.remove(name);
-                        }).width(450).get().setMessageText("mindustry-antigrief/mindustry-client-v8-builds");
+                        }).width(450).get().setMessageText(ClientVars.clientRepo);
                     }).left().expandX().padTop(3).height(32).padBottom(3);
                     table.row();
                 }

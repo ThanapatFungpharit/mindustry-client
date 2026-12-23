@@ -553,7 +553,7 @@ public class DesktopLauncher extends ClientLauncher{
             presence.smallImageText = Strings.format("null (@)", Version.clientVersion.equals("v0.0.0") ? "Dev" : Version.clientVersion);
             presence.startTimestamp = state.tick == 0 ? beginTime/1000 : Time.timeSinceMillis((long)(state.tick * 16.666));
             presence.label1 = "Client Github";
-            presence.url1 = "https://github.com/mindustry-antigrief/mindustry-client";
+            presence.url1 = "https://github.com/" + ClientVars.clientRepo;
             if (DiscordRPC.getStatus() == DiscordRPC.PipeStatus.connected) {
                 DiscordRPC.send(presence);
             }

@@ -15,6 +15,7 @@ import arc.scene.ui.layout.*;
 import arc.struct.*;
 import arc.util.*;
 import mindustry.*;
+import mindustry.client.*;
 import mindustry.client.ui.*;
 import mindustry.core.*;
 import mindustry.game.EventType.*;
@@ -331,9 +332,9 @@ public class MenuFragment{
                             }
                         }),
                         new MenuButton("Github", Icon.github, () -> { // Link to client github
-                            if (!Core.app.openURI("https://github.com/mindustry-antigrief/mindustry-client")) {
+                            if (!Core.app.openURI("https://github.com/" + ClientVars.clientRepo)) {
                                 ui.showErrorMessage("@linkfail");
-                                Core.app.setClipboardText("https://github.com/mindustry-antigrief/mindustry-client");
+                                Core.app.setClipboardText("https://github.com/" + ClientVars.clientRepo);
                             }
                         }),
                         new MenuButton("@client.changelog", Icon.edit, ChangelogDialog.INSTANCE::show),

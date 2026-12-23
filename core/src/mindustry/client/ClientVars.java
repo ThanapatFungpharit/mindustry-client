@@ -21,6 +21,9 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public class ClientVars {
+    /** GitHub repository of this client: updates come from its releases and the menu links to it. */
+    public static final String clientRepo = "ThanapatFungpharit/mindustry-client";
+
     // Misc
     public static byte silentTrace; // How many actions to do silently (this is pretty 0head but shh)
     public static float spawnTime = 60f * Core.settings.getInt("spawntime");
