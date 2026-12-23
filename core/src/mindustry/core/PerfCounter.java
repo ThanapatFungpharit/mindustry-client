@@ -19,7 +19,10 @@ public enum PerfCounter{
     unitPhysicsWait,
     bulletUpdate,
     ui,
-    render;
+    render,
+    // Client related: not included in stateUpdate and render
+    clientUpdate,
+    clientDraw;
 
     public static final PerfCounter[] all = values();
 
@@ -32,6 +35,8 @@ public enum PerfCounter{
         render,
         ui,
         stateUpdate,
+        clientUpdate,
+        clientDraw,
         other
     };
 
@@ -40,7 +45,7 @@ public enum PerfCounter{
 
     private long lastUpdateFrame = -1;
     private long valueRefreshTime;
-    private float refreshValue;
+    private float refreshValue, refreshMax;
 
     private long beginTime;
     private long partValue;
@@ -94,11 +99,22 @@ public enum PerfCounter{
 
     /** Value with a periodic refresh interval applied, to prevent jittery UI. */
     public float valueMs(){
+        refresh();
+        return refreshValue;
+    }
+
+    /** Client related: the slowest of the last {@link #meanWindow} frames, refreshed like {@link #valueMs()}. Shows spikes that the mean hides. */
+    public float maxMs(){
+        refresh();
+        return refreshMax;
+    }
+
+    private void refresh(){
         if(Time.timeSinceMillis(valueRefreshTime) > refreshTimeMillis){
             refreshValue = rawValueMs();
+            refreshMax = mean.highest() / Time.nanosPerMilli;
             valueRefreshTime = Time.millis();
         }
-        return refreshValue;
     }
 
     public long latestValueNs(){

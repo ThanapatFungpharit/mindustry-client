@@ -29,7 +29,7 @@ public class UnAssistPath extends Path {
 
     static {
         // Remove placed blocks, place removed blocks
-        Events.on(EventType.BlockBuildBeginEventBefore.class, e -> { // FINISHME: If a block is rotated twice by being placed over before the first event is processed, the block wont be reset properly. Is a fix as simple as returning if theres already something queued at (x,y)? I don't care to find out
+        Events.on(EventType.BlockBuildBeginEventBefore.class, e -> { // FINISHME: If a block is rotated twice by being placed over before the first event is processed, the block wont be reset properly. Is a fix as simple as returning if there's already something queued at (x,y)? I don't care to find out
             if (e.tile == null || !(Navigation.currentlyFollowing instanceof UnAssistPath p) || e.unit != p.target.unit() || (e.breaking && !e.tile.block().isPlaceable())) return;
 
             if (e.tile.block() != Blocks.air) p.toUndo.add(p.pool.obtain().set(e.tile.x, e.tile.y, e.tile.build == null ? 0 : e.tile.build.rotation, e.tile.block(), e.tile.build == null ? null : e.tile.build.config()));

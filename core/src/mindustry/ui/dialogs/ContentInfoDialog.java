@@ -7,6 +7,7 @@ import arc.scene.ui.*;
 import arc.scene.ui.layout.*;
 import arc.struct.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.core.UI;
 import mindustry.ctype.*;
 import mindustry.gen.*;
@@ -62,7 +63,7 @@ public class ContentInfoDialog extends BaseDialog{
             var any = statMap.size > 0;
 
             if(any){
-                table.add("@category.purpose").color(Pal.accent).fillX().padTop(10);
+                table.add("@category.purpose").color(ClientTheme.heading()).fillX().padTop(10);
                 table.row();
             }
 
@@ -70,7 +71,7 @@ public class ContentInfoDialog extends BaseDialog{
             table.row();
 
             if(!stats.useCategories && any){
-                table.add("@category.general").fillX().color(Pal.accent);
+                table.add("@category.general").fillX().color(ClientTheme.heading());
                 table.row();
             }
         }
@@ -81,7 +82,7 @@ public class ContentInfoDialog extends BaseDialog{
             if(map.size == 0) continue;
 
             if(stats.useCategories){
-                table.add(cat.localized()).color(Pal.accent).fillX();
+                table.add(cat.localized()).color(ClientTheme.heading()).fillX();
                 table.row();
             }
 

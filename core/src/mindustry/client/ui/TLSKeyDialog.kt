@@ -14,7 +14,7 @@ import mindustry.ui.dialogs.*
 import java.security.cert.*
 
 class TLSKeyDialog : BaseDialog("@client.certs.manage.title") {
-    private val keys = Table()
+    private val keys = Table().top()
     private lateinit var importDialog: Dialog
     private lateinit var aliasDialog: Dialog
     private var built = false
@@ -25,50 +25,81 @@ class TLSKeyDialog : BaseDialog("@client.certs.manage.title") {
 
     private fun regenerate() {
         keys.clear()
-        keys.defaults().pad(5f).left()
         val store = Main.keyStorage
         for (cert in store.trusted()) {
-            val table = Table()
-            table.button(Icon.cancel, Styles.settingTogglei, 16f) {
-                if (Main.keyStorage.builtInCerts.contains(cert)) return@button
-                store.untrust(cert)
-                regenerate()
-            }.padRight(20f).tooltip(if (Main.keyStorage.builtInCerts.contains(cert)) "@client.cert.cantdelete" else "@save.delete").disabled(Main.keyStorage.builtInCerts.contains(cert))
-
-            table.button(Icon.edit, Styles.settingTogglei, 16f) {
-                aliasDialog = dialog("@client.cert.alias") {
-                    addCloseListener()
-                    val aliasInput = TextField("")
-                    aliasInput.setFilter { _, c -> c.isLetterOrDigit() }
-                    aliasInput.messageText = "@client.cert.noalias"
-                    cont.row(aliasInput).width(400f)
-
-                    cont.row().table { ta ->
-                        ta.defaults().width(194f).pad(3f)
-                        ta.button("@ok"){
-                            if (aliasInput.text.isBlank()) {
-                                store.removeAlias(cert)
-                                regenerate()
-                                hide()
-                                return@button
-                            }
-                            if ((store.trusted().any { it.readableName.equals(aliasInput.text, true) }) || store.aliases().any { it.second.equals(aliasInput.text, true) }) {
-                                Toast(3f).label("@client.cert.aliastaken")
-                                return@button
-                            }
-                            store.alias(cert, aliasInput.text)
-                            regenerate()
-                            hide()
-                        }
-
-                        ta.button("@close", ::hide)
+            val builtIn = store.builtInCerts.contains(cert)
+            keys.card { t ->
+                t.table { info ->
+                    info.left().defaults().left()
+                    info.add(cert.readableName).growX().ellipsis(true).row()
+                    info.add(store.alias(cert) ?: "client.cert.noalias".bundle()).color(ClientTheme.muted)
+                }.growX()
+                t.iconButton(Icon.edit, "@client.cert.alias") { editAlias(cert) }
+                t.iconButton(Icon.trash, if (builtIn) "@client.cert.cantdelete" else "@save.delete") {
+                    Vars.ui.showConfirm("@confirm", "client.cert.delete.confirm".bundle(cert.readableName)) {
+                        store.untrust(cert)
+                        regenerate()
                     }
-                }.show()
-            }.padRight(10f).tooltip("@edit")
-            table.label(cert.readableName).padRight(10f)
-            table.label("(${store.alias(cert) ?: "client.cert.noalias".bundle()})").right()
-            keys.row(table)
+                }.disabled(builtIn)
+            }.row()
         }
+        if (!keys.hasChildren()) keys.emptyState("@client.certs.empty")
+    }
+
+    private fun editAlias(cert: X509Certificate) {
+        val store = Main.keyStorage
+        aliasDialog = dialog("@client.cert.alias") {
+            addCloseListener()
+            val aliasInput = TextField(store.alias(cert) ?: "")
+            aliasInput.setFilter { _, c -> c.isLetterOrDigit() }
+            aliasInput.messageText = "@client.cert.noalias"
+            cont.add(cert.readableName).color(ClientTheme.muted).padBottom(8f).row()
+            cont.add(aliasInput).width(ClientTheme.fitWidth(400f))
+
+            confirmButtons("@ok", Icon.ok) {
+                val alias = aliasInput.text
+                if (alias.isBlank()) store.removeAlias(cert)
+                else if (!alias.equals(store.alias(cert), true)) {
+                    if (store.trusted().any { it.readableName.equals(alias, true) } || store.aliases().any { it.second.equals(alias, true) }) {
+                        Notify.toast("@client.cert.aliastaken")
+                        return@confirmButtons
+                    }
+                    store.alias(cert, alias)
+                }
+                regenerate()
+                hide()
+            }
+        }.show()
+    }
+
+    private fun importKey() {
+        importDialog = dialog("@client.importkey") {
+            addCloseListener()
+            val keyInput = TextField("")
+            keyInput.messageText = "@client.cert.word"
+            keyInput.setValidator { k -> k.isNotEmpty() }
+            cont.add(keyInput).width(ClientTheme.fitWidth(400f))
+
+            confirmButtons("@client.importkey", Icon.download) {
+                val cert = try {
+                    keyInput.text.replace(" ", "").base64()?.inputStream()?.let { CertificateFactory.getInstance("X509").generateCertificate(it) } as? X509Certificate
+                } catch (e: CertificateException) { null }
+                if (cert == null) {
+                    Notify.toast("@client.cert.invalid")
+                    return@confirmButtons
+                }
+                if (cert.readableName.asciiNoSpaces() != cert.readableName) {
+                    Notify.toast("@client.keyprincipalspaces")  // spaces break the commands
+                    return@confirmButtons
+                }
+
+                Vars.ui.showConfirm("@client.importkey", cert.readableName) {
+                    Main.keyStorage.trust(cert)
+                    regenerate()
+                }
+                hide()
+            }.disabled { !keyInput.isValid }
+        }.show()
     }
 
     private fun build() {
@@ -90,7 +121,7 @@ class TLSKeyDialog : BaseDialog("@client.certs.manage.title") {
                     }
                     if (text.asciiNoSpaces() != text) {
                         hide()
-                        Vars.ui.showInfoFade("@client.keyprincipalspaces")
+                        Notify.toast("@client.keyprincipalspaces")
                         return@showTextInput
                     }
 
@@ -110,64 +141,12 @@ class TLSKeyDialog : BaseDialog("@client.certs.manage.title") {
         addCloseButton()
         regenerate()
 
-        cont.table{ t ->
-            t.defaults().pad(5f)
-
-            t.pane { pane ->
-                pane.add(keys)
-            }.growX()
-
-            t.row()
-
-            t.button("@client.importkey") {
-                importDialog = dialog("@client.importkey") {
-                    addCloseListener()
-                    val keyInput = TextField("")
-                    keyInput.messageText = "@client.cert.word"
-                    keyInput.setValidator { k -> k.isNotEmpty() }
-                    cont.row(keyInput).width(400f)
-
-                    cont.row().table{ ta ->
-                        ta.defaults().width(194f).pad(3f)
-                        ta.button("@client.importkey") button2@{
-                            val factory = CertificateFactory.getInstance("X509")
-                            val stream = keyInput.text.replace(" ", "").base64()?.inputStream() ?: return@button2
-                            try {
-                                val cert = factory.generateCertificate(stream) as? X509Certificate ?: return@button2
-                                if (cert.readableName.asciiNoSpaces() != cert.readableName) {
-                                    Vars.ui.showInfoFade("@client.keyprincipalspaces")  // spaces break the commands
-                                    return@button2
-                                }
-
-                                Vars.ui.showConfirm("@client.importkey", cert.readableName) {
-                                    store.trust(cert)
-                                    regenerate()
-                                }
-
-                            } catch (e: CertificateException) { return@button2 }
-                            hide()
-                        }.disabled { !keyInput.isValid }
-
-                        ta.button("@close") {
-                            hide()
-                        }
-                    }
-                }.show()
-            }.growX().wrapLabel(false)
-
-            t.row()
-
-            t.button("@client.exportkey") {
-                Core.app.clipboardText = store.cert()?.encoded?.base64() ?: return@button
-                Toast(3f).add("@copied")
-            }.growX().get().label.setWrap(false)
-
-            t.row()
-
-            t.button("@close") {
-                hide()
-            }.growX().get().label.setWrap(false)
+        cont.contentPane(keys)
+        buttons.button("@client.importkey", Icon.download) { importKey() }
+        buttons.button("@client.exportkey", Icon.copy) {
+            Notify.copy(store.cert()?.encoded?.base64() ?: return@button)
         }
+
         keyDown {
             if(it == KeyCode.escape || it == KeyCode.back){
                 if (this::importDialog.isInitialized && importDialog.isShown) Core.app.post(importDialog::hide) // This game hates being not dumb so this is needed

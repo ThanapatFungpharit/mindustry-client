@@ -65,6 +65,8 @@ public class DesktopInput extends InputHandler{
     public @Nullable BuildPlan splan;
     /** Whether player is currently deleting removal plans. */
     public boolean deleting = false, shouldShoot = false, panning = false, movedPlan = false;
+    /** Client related: reset camera was pressed over a rotatable block; reset on release unless the block gets rotated first. */
+    private boolean resetCameraPending = false;
     /** Mouse pan speed. */
     public float panScale = 0.005f, panSpeed = 4.5f, panBoostSpeed = 15f;
     /** Delta time between consecutive clicks. */
@@ -120,7 +122,7 @@ public class DesktopInput extends InputHandler{
                             str.append("\n").append(bundle.format("enablebuilding", Binding.describe(Binding.pauseBuilding)));
                         }else if(isBuildingIgnoreNetworking() || !Player.persistPlans.isEmpty()){
                             str.append("\n")
-                                .append(bundle.format(isBuilding ? "pausebuilding" : "resumebuilding", Binding.pauseBuilding.value.key))
+                                .append(bundle.format(isBuilding ? "pausebuilding" : "resumebuilding", Binding.describe(Binding.pauseBuilding)))
                                 .append("\n").append(bundle.format("cancelbuilding", Binding.describe(Binding.clearBuilding)))
                                 .append("\n").append(bundle.format("selectschematic", Binding.describe(Binding.schematicSelect)));
                         }
@@ -130,6 +132,9 @@ public class DesktopInput extends InputHandler{
                         if(hidingUnits || hidingAirUnits){
                             str.append("\n").append(bundle.format("client.toggleunits", Binding.describe(Binding.invisibleUnits)));
                             str.append("\n").append(bundle.format("client.toggleairunits", Binding.describe(Binding.invisibleAirUnits)));
+                        }
+                        if(hidingBots){
+                            str.append("\n").append(bundle.format("client.togglebots", Binding.describe(Binding.invisibleBots)));
                         }
                         if(showingTurrets){
                             str.append("\n").append(bundle.format("client.toggleenemyturrets", Binding.describe(Binding.showTurretRanges)));
@@ -171,7 +176,7 @@ public class DesktopInput extends InputHandler{
                         t.touchable = Touchable.childrenOnly;
                     } else {
                         t.touchable = Touchable.disabled;
-                        tmp.setLength(0); // Empty this so it doesnt look all wonky if hints are toggled off while playing
+                        tmp.setLength(0); // Empty this so it doesn't look all wonky if hints are toggled off while playing
                     }
                     return str.length() != 0 ? tmp.replace(0, tmp.length(), str.deleteCharAt(0).toString()) : tmp;
                 }).style(Styles.outlineLabel);
@@ -388,6 +393,7 @@ public class DesktopInput extends InputHandler{
             if(!(commandMode && (Core.input.keyDown(Binding.selectUnitTypeModifier) || Core.input.alt()) && selectedUnits.any())){
 
                 if(input.keyTap(Binding.invisibleAirUnits)) hidingAirUnits ^= true;
+                else if(input.keyTap(Binding.invisibleBots)) hidingBots ^= true;
                 else if(input.keyTap(Binding.invisibleUnits)) hidingUnits ^= true;
 
                 if(input.keyTap(Binding.runJS)){
@@ -754,7 +760,6 @@ public class DesktopInput extends InputHandler{
             if((input.keyDown(Binding.control) || input.shift()) && input.keyTap(Binding.select)){
                 Unit on = selectedUnit(true);
                 var build = selectedControlBuild();
-                boolean hidingAirUnits = ClientVars.hidingAirUnits;
                 if(on != null){
                     // FINISHME: This belongs in its own method, its also very messy
                     if (input.keyDown(Binding.control) && on.isAI() && state.rules.possessionAllowed) { // Ctrl + click: control unit
@@ -800,7 +805,7 @@ public class DesktopInput extends InputHandler{
                     Spectate.INSTANCE.spectate(ai.controller);
                     shouldShoot = false;
                 } else if((on = Units.closestOverlap(mouseWorld.x, mouseWorld.y, tilesize * 8f,
-                    u -> (!u.isFlying() || !hidingAirUnits) && mouseWorld.within(u, u.hitSize))) != null &&
+                    u -> !isHidden(u) && mouseWorld.within(u, u.hitSize))) != null &&
                     on.controller() instanceof LogicAI ai && ai.controller != null){
                     // This condition is meant to catch logic-controlled units of any team
                     Spectate.INSTANCE.spectate(ai.controller);
@@ -862,10 +867,13 @@ public class DesktopInput extends InputHandler{
             return;
         }
 
-        if(input.keyTap(Binding.resetCamera) && scene.getKeyboardFocus() == null && (cursor == null || cursor.build == null || !(cursor.build.block.rotate && cursor.build.block.quickRotate && cursor.build.interactable(player.team()))) && !input.alt()){
-            panning = false;
-            Spectate.INSTANCE.setPos(null); // FINISHME: Vanilla has a spectate feature now
-            if(ui.listfrag.shown()) ui.listfrag.rebuild();
+        if(input.keyTap(Binding.resetCamera) && scene.getKeyboardFocus() == null && !input.alt()){
+            // The same key + scroll rotates blocks, so wait for the release to see which one was intended
+            resetCameraPending = cursor != null && cursor.build != null && cursor.build.block.rotate && cursor.build.block.quickRotate && cursor.build.interactable(player.team());
+            if(!resetCameraPending) resetCamera();
+        }else if(resetCameraPending && !input.keyDown(Binding.resetCamera)){
+            resetCameraPending = false;
+            if(scene.getKeyboardFocus() == null) resetCamera();
         }
 
         //zoom camera
@@ -1022,7 +1030,7 @@ public class DesktopInput extends InputHandler{
             if(player.unit() != null) player.unit().clearBuilding(); // As of v8, the player unit is null when dead
         }
 
-        if((Core.input.keyTap(Binding.schematicSelect) || Core.input.keyTap(Binding.rebuildSelect)) && !Core.scene.hasKeyboard() && mode != breaking){
+        if(((Core.input.keyTap(Binding.schematicSelect) && !Binding.comboTapped(Binding.find)) || Core.input.keyTap(Binding.rebuildSelect)) && !Core.scene.hasKeyboard() && mode != breaking){
             schemX = rawCursorX;
             schemY = rawCursorY;
         }
@@ -1054,7 +1062,7 @@ public class DesktopInput extends InputHandler{
         }
 
         if(!selectPlans.isEmpty()){
-            if(Core.input.keyTap(Binding.schematicFlipX) && !(input.shift() && input.keyTap(Binding.navigateToCursor))){ // Don't rotate when shift is held, if shift is held navigate instead.
+            if(Core.input.keyTap(Binding.schematicFlipX) && !(input.shift() && input.keyTap(Binding.navigateToCursor)) && !Binding.comboTapped(Binding.viewWarnPosition)){ // Don't rotate when shift is held, if shift is held navigate instead.
                 flipPlans(selectPlans, true);
             }
 
@@ -1325,6 +1333,7 @@ public class DesktopInput extends InputHandler{
             }
 
             if(!ui.chatfrag.shown() && cursor.build != null && cursor.interactable(player.team()) && !isPlacing() && Math.abs(Core.input.axisTap(Binding.rotate)) > 0 && Core.input.keyDown(Binding.rotatePlaced) && cursor.block().rotate && cursor.block().quickRotate){
+                resetCameraPending = false;
                 Call.rotateBlock(player, cursor.build, Core.input.axisTap(Binding.rotate) > 0);
             }
         }
@@ -1390,6 +1399,19 @@ public class DesktopInput extends InputHandler{
             block = null;
             splan = null;
             selectPlans.clear();
+        }
+    }
+
+    /** Client related: stops panning/spectating and returns the camera to the player. */
+    private void resetCamera(){
+        panning = false;
+        spectating = null;
+        Spectate.INSTANCE.setPos(null); // FINISHME: Vanilla has a spectate feature now
+        if(ui.listfrag.shown()) ui.listfrag.rebuild();
+
+        // The camera doesn't follow the player while paused or in free camera mode, so it has to be moved here
+        if(!locked() && !player.dead() && (state.isPaused() || settings.getBool("detach-camera"))){
+            camera.position.set(player);
         }
     }
 

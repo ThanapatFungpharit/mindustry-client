@@ -1,0 +1,7 @@
+apply plugin: 'java-library'
+
+dependencies {
+    implementation project(':core')
+    implementation project(':mindcode-compiler')
+    implementation 'org.antlr:antlr4-runtime:4.13.2'
+}

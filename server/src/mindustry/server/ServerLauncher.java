@@ -44,6 +44,7 @@ public class ServerLauncher implements ApplicationListener{
         loadLocales = false;
         headless = true;
 
+        Version.init(); // Client related: Vars.init() no longer does this, so the server reported build 0 and kicked every client as outdated
         Vars.loadSettings();
         Vars.init();
 

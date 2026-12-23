@@ -8,83 +8,90 @@ import arc.math.Mathf;
 import arc.math.geom.Rect;
 import arc.struct.Seq;
 import arc.util.Tmp;
-import mindustry.gen.Building;
 import mindustry.gen.Groups;
 import mindustry.gen.Unit;
-import mindustry.graphics.Drawf;
 import mindustry.graphics.Layer;
 import mindustry.graphics.Pal;
-import mindustry.world.blocks.defense.turrets.BaseTurret.BaseTurretBuild;
-import mindustry.world.blocks.power.ImpactReactor;
-import mindustry.world.blocks.power.NuclearReactor;
 
 import static arc.Core.*;
 import static mindustry.Vars.*;
-import static mindustry.client.scheme.SchemeVars.*;
 
 public class RendererTools {
 
-    public Rect bounds = new Rect();
-    public boolean grid, ruler, unitInfo;
+    private static final float half = tilesize / 2f, tick = 2f;
+
+    /** Camera bounds. Kept as a field instead of Tmp.r1, which gets overwritten before the deferred draws run. */
+    public final Rect bounds = new Rect();
+    public boolean grid = false, ruler = true, unitInfo = false;
 
     public void draw() {
-        camera.bounds(bounds); // do NOT use Tmp.r1 
-        int xwidth = (int) (bounds.x + bounds.width), yheigth = (int) (bounds.y + bounds.height);
+        camera.bounds(bounds);
 
-        if (grid) Draw.draw(Layer.blockUnder, () -> {
-            Lines.stroke(1f, Pal.darkMetal);
+        // Snapshot the bounds, since the lambdas below run later in the frame
+        final float left = bounds.x, bottom = bounds.y;
+        final float right = left + bounds.width, top = bottom + bounds.height;
 
-            int sx = Mathf.round(bounds.x, tilesize) + 4;
-            int sy = Mathf.round(bounds.y, tilesize) + 4;
+        if (grid) Draw.draw(Layer.blockUnder, () -> drawGrid(left, bottom, right, top));
+        if (ruler) Draw.draw(Layer.legUnit, () -> drawRuler(left, bottom, right, top));
+        if (unitInfo) Draw.draw(Layer.overlayUI, () -> drawUnitInfo(left, bottom, right - left, top - bottom));
+    }
 
-            for (int x = sx; x < xwidth; x += tilesize)
-                for (int y = sy - 2; y < yheigth; y += tilesize)
-                    Lines.line(x, y, x, y + 4);
+    /** Small crosses on every tile corner. */
+    private void drawGrid(float left, float bottom, float right, float top) {
+        Lines.stroke(1f, Pal.darkMetal);
 
-            for (int y = sy; y < yheigth; y += tilesize)
-                for (int x = sx - 2; x < xwidth; x += tilesize)
-                    Lines.line(x, y, x + 4, y);
-        });
+        float sx = cornerBelow(left), sy = cornerBelow(bottom);
+        for (float x = sx; x < right; x += tilesize) {
+            for (float y = sy; y < top; y += tilesize) {
+                Lines.line(x, y - tick, x, y + tick);
+                Lines.line(x - tick, y, x + tick, y);
+            }
+        }
 
-        if (ruler) Draw.draw(Layer.legUnit, () -> {
-            Lines.stroke(1f, Pal.accent);
+        Draw.reset();
+    }
 
-            int x = Mathf.round(input.mouseWorldX() - 4, tilesize) + 4;
-            int y = Mathf.round(input.mouseWorldY() - 4, tilesize) + 4;
+    /** Highlights the row and column of the tile under the cursor. */
+    private void drawRuler(float left, float bottom, float right, float top) {
+        Lines.stroke(1f, Pal.accent);
+        float x = Mathf.round(input.mouseWorldX() / tilesize) * tilesize - half;
+        float y = Mathf.round(input.mouseWorldY() / tilesize) * tilesize - half;
 
-            Lines.line(x, bounds.y, x, yheigth);
-            Lines.line(x + tilesize, bounds.y, x + tilesize, yheigth);
-            Lines.line(bounds.x, y, xwidth, y);
-            Lines.line(bounds.x, y + tilesize, xwidth, y + tilesize);
-        });
+        Lines.line(x, bottom, x, top);
+        Lines.line(x + tilesize, bottom, x + tilesize, top);
+        Lines.line(left, y, right, y);
+        Lines.line(left, y + tilesize, right, y + tilesize);
 
-        Seq<Unit> units = unitInfo ? Groups.unit.intersect(bounds.x, bounds.y, bounds.width, bounds.height) : null;
+        Draw.reset();
+    }
 
-        if (unitInfo) Draw.draw(Layer.overlayUI, () -> units.each(unit -> unit != player.unit(), unit -> {
+    private void drawUnitInfo(float x, float y, float width, float height) {
+        // Query here: Groups.unit.intersect reuses a shared Seq that may be modified before a deferred draw runs
+        Seq<Unit> units = Groups.unit.intersect(x, y, width, height);
+        Unit self = player.unit();
+
+        units.each(unit -> unit != self, unit -> {
             if (unit.isPlayer()) {
                 Tmp.v1.set(unit.aimX, unit.aimY).sub(unit).setLength(unit.hitSize);
                 Lines.stroke(2f, unit.team.color);
                 Lines.line(unit.x + Tmp.v1.x, unit.y + Tmp.v1.y, unit.aimX, unit.aimY);
             }
 
+            float shield = unit.maxHealth > 0f ? Mathf.clamp(unit.shield / unit.maxHealth) : 0f;
+
             drawBar(unit, 3f, Pal.darkishGray, 1f);
             drawBar(unit, 3f, Pal.health, unit.healthf());
 
             drawBar(unit, -3f, Pal.accent, 1f);
-            drawBar(unit, -3f, Pal.darkishGray, 1f - Mathf.clamp(unit.maxHealth > 0f ? unit.shield / unit.maxHealth : 0f));
-        }));
+            drawBar(unit, -3f, Pal.darkishGray, 1f - shield);
+        });
 
-        // asynchrony requires sacrifice
-        Draw.draw(Layer.blockUnder, Draw::reset);
-        Draw.draw(Layer.legUnit, Draw::reset);
-        Draw.draw(Layer.overlayUI, Draw::reset); 
+        Draw.reset();
     }
 
-
-
-
-
     private void drawBar(Unit unit, float size, Color color, float fract) {
+        if (fract <= 0f) return;
+
         Draw.color(color);
 
         size = Mathf.sqrt(unit.hitSize) * size;
@@ -100,7 +107,7 @@ public class RendererTools {
                 xs + bo, y + size * f1,
                 xs - stroke + bo, y + size * f1);
 
-        if (f2 < 0) return;
+        if (f2 < 0f) return;
 
         float bx = (1f - f2) * (-size - stroke) + x;
         Fill.quad(
@@ -108,5 +115,10 @@ public class RendererTools {
                 xs - stroke, y + size,
                 bx, y + height * fract,
                 bx + stroke, y + height * fract);
+    }
+
+    /** The largest tile corner (tile edge) that is at or below {@code value}. */
+    private static float cornerBelow(float value) {
+        return Mathf.floor((value + half) / tilesize) * tilesize - half;
     }
 }

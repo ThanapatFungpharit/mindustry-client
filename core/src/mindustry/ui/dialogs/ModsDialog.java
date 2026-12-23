@@ -117,7 +117,7 @@ public class ModsDialog extends BaseDialog{
                     modToListing.put(mod, entry);
                     var release = entry.getMatchingRelease();
                     //Only compare to the release that fits the current version the client is using, if one exists; don't look for updates that don't match the version
-                    if(Strings.checkNewerSemver(entry.version, release == null ? mod.meta.version : release.version)){
+                    if(Strings.checkNewerSemver(release == null ? entry.version : release.version, mod.meta.version)){
                         withUpdates.add(mod);
                     }
                 }
@@ -204,6 +204,7 @@ public class ModsDialog extends BaseDialog{
             }).margin(margin);
 
             buttons.button("@mods.browser", Icon.menu, style, () -> browser.show()).margin(margin);
+            for(var child : buttons.getChildren()) if(child instanceof TextButton b) ClientTheme.alignToIcon(b); // Client related
         }).width(w);
 
         cont.row();
@@ -252,14 +253,14 @@ public class ModsDialog extends BaseDialog{
                                             }
                                         });
                                     }
-                                    b.border(Pal.accent);
+                                    b.border(ClientTheme.enabled() ? ClientTheme.hover : Pal.accent); // Client related
                                 });
 
                                 title1.table(text -> {
                                     boolean hideDisabled = !mod.isSupported() || mod.hasUnmetDependencies() || mod.hasContentErrors();
                                     String shortDesc = mod.meta.shortDescription();
 
-                                    text.add("[accent]" + Strings.stripColors(mod.meta.displayName) + "\n"
+                                    text.add((ClientTheme.enabled() ? "[white]" : "[accent]") + Strings.stripColors(mod.meta.displayName) + "\n"
                                         + (mod.enabled() || hideDisabled ? (shortDesc.length() > 0 ? "[lightgray]" + shortDesc : "") : Core.bundle.get(mod.failed() ? "mod.failed" : "mod.disabled")))
                                     .ellipsis(true).top().width(300f).growX().left();
 
@@ -504,7 +505,7 @@ public class ModsDialog extends BaseDialog{
 
     protected void handleMod(String repo, HttpResponse result, boolean forceEnable, @Nullable String prevVersion){
         try{
-            Fi file = tmpDirectory.child(repo.replace("/", "") + ".zip");
+            Fi file = tmpDirectory.child(Strings.sanitizeFilename(repo.replace("/", "")) + ".zip");
             long len = result.getContentLength();
             Floatc cons = len <= 0 ? f -> {} : p -> modImportProgress = p;
 

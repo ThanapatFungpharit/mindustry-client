@@ -12,6 +12,8 @@ jobs:
     steps:
       - name: Checkout Commit
         uses: actions/checkout@v7
+        with:
+          submodules: recursive # Mindcode sources, which have a data submodule of their own
 
       - name: Set up JDK 25
         uses: actions/setup-java@v5

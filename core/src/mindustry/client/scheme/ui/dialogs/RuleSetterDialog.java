@@ -14,6 +14,7 @@ import arc.struct.ObjectSet;
 import arc.struct.OrderedMap;
 import arc.struct.Seq;
 import arc.util.Strings;
+import mindustry.client.ui.ClientTheme;
 import mindustry.Vars;
 import mindustry.ctype.UnlockableContent;
 import mindustry.game.Rules;
@@ -269,8 +270,8 @@ public class RuleSetterDialog extends BaseDialog {
                 buildCategory(section, name, true);
                 if (!section.hasChildren()) continue;
 
-                main.add(categoryTitle(name)).color(Pal.accent).left().padTop(10f).row();
-                main.image().color(Pal.accent).height(3f).fillX().padBottom(6f).row();
+                main.add(categoryTitle(name)).color(ClientTheme.heading()).left().padTop(10f).row();
+                main.image().color(ClientTheme.rule()).height(3f).fillX().padBottom(6f).row();
                 main.add(section).left().row();
             }
         }
@@ -354,7 +355,7 @@ public class RuleSetterDialog extends BaseDialog {
 
         card = new Table(Tex.pane);
         card.top().left().margin(10f).defaults().left().width(cardWidth - 24f).padTop(4f);
-        card.add(groupTitle(group)).color(Pal.accent).padBottom(4f).row();
+        card.add(groupTitle(group)).color(ClientTheme.heading()).padBottom(4f).row();
         cards.put(group, card);
         return card;
     }

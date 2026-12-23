@@ -10,6 +10,7 @@ import arc.scene.ui.layout.*;
 import arc.scene.ui.layout.Stack;
 import arc.struct.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.*;
 import mindustry.content.*;
 import mindustry.ctype.*;
@@ -151,9 +152,9 @@ public class DatabaseDialog extends BaseDialog{
 
             if(tmpCategory.isEmpty() || !categoryHasResult) continue;
 
-            all.add("@database-category." + categoryName).growX().left().color(Pal.accent);
+            all.add("@database-category." + categoryName).growX().left().color(ClientTheme.heading());
             all.row();
-            all.image().pad(5).padLeft(0).padRight(0).height(3).color(Pal.accent).growX();
+            all.image().pad(5).padLeft(0).padRight(0).height(3).color(ClientTheme.rule()).growX();
             all.row();
 
             all.table(sub -> {
@@ -164,8 +165,8 @@ public class DatabaseDialog extends BaseDialog{
 
                     if(!"default".equals(tagName)){
                         sub.table(tag -> {
-                            tag.add("@database-tag." + tagName).left().color(Pal.gray);
-                            tag.image().growX().pad(5).height(3).color(Pal.gray);
+                            tag.add("@database-tag." + tagName).left().color(ClientTheme.subheading());
+                            tag.image().growX().pad(5).height(3).color(ClientTheme.enabled() ? ClientTheme.hover : Pal.gray);
                         }).pad(4, 8, 4, 8).growX();
                         sub.row();
                     }

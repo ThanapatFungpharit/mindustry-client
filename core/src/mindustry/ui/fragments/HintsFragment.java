@@ -10,6 +10,7 @@ import arc.scene.event.*;
 import arc.scene.ui.layout.*;
 import arc.struct.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.*;
 import mindustry.ai.types.*;
 import mindustry.content.*;
@@ -126,11 +127,11 @@ public class HintsFragment{
                 cont.margin(6f).add(hint.text()).width(Vars.mobile ? 270f : 400f).left().labelAlign(Align.left).wrap();
             });
             t.row();
-            t.button("@hint.skip", Styles.nonet, () -> {
+            t.button("@hint.skip", ClientTheme.hud() ? Styles.defaultt : Styles.nonet, () -> {
                 if(current != null){
                     complete();
                 }
-            }).size(112f, 40f).left();
+            }).size(112f, 40f).left().padTop(ClientTheme.hud() ? ClientTheme.hudGap : 0f); // Client related
         });
 
         this.current = hint;

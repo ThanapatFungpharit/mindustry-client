@@ -112,6 +112,7 @@ public class OverlayRenderer{
                 if (i == 0) {
                     //drawPlan
                     plan.animScale = 1.0F;
+                    if (!cameraBounds.overlaps(plan.block.bounds(plan.x, plan.y, Tmp.r1))) continue; // Checked before validPlace, which is expensive
                     if (plan.breaking) control.input.drawSelected(plan.x, plan.y, plan.block, Pal.freeze);
                     else plan.block.drawPlan(plan, (cons) -> {for(var req:frozenPlans)cons.get(req);}, (Build.validPlace(plan.block, team, plan.x, plan.y, plan.rotation) && Build.validPlaceCoreRange(plan.block, team, plan.x, plan.y)) || control.input.planMatches(plan), 1.0F, true);
                 } else {
@@ -156,6 +157,19 @@ public class OverlayRenderer{
                         Draw.reset();
                     }
                 });
+            }
+
+            // Build plan indicator: points toward the next plan to be built when it is off-screen
+            if(Core.settings.getBool("buildplanindicators") && player.unit() != null){
+                BuildPlan next = frozenPlans.size > 0 ? frozenPlans.first() : (player.unit().plans.size > 0 ? player.unit().plans.first() : null);
+                if(next != null && !rect.setSize(Core.camera.width * 0.9f, Core.camera.height * 0.9f)
+                .setCenter(Core.camera.position.x, Core.camera.position.y).contains(next.drawx(), next.drawy())){
+                    Tmp.v1.set(next.drawx(), next.drawy()).sub(player).setLength(indicatorLength);
+
+                    Lines.stroke(1f, Pal.freeze);
+                    Lines.lineAngle(player.x + Tmp.v1.x, player.y + Tmp.v1.y, Tmp.v1.angle(), 3f);
+                    Draw.reset();
+                }
             }
         }
 
@@ -282,7 +296,7 @@ public class OverlayRenderer{
 
         input.drawOverSelect();
 
-        if(ui.hudfrag.blockfrag.hover() instanceof Unit unit && unit.controller() instanceof LogicAI ai && ai.controller != null && ai.controller.isValid() && !hidingUnits && !(hidingAirUnits && unit.isFlying())){
+        if(ui.hudfrag.blockfrag.hover() instanceof Unit unit && unit.controller() instanceof LogicAI ai && ai.controller != null && ai.controller.isValid() && !isHidden(unit)){
             var build = ai.controller;
             Drawf.square(build.x, build.y, build.block.size * tilesize/2f + 2f);
             if (Core.settings.getBool("tracelogicunits")) build.drawSelect();

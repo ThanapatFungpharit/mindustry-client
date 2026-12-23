@@ -9,6 +9,7 @@ import arc.scene.ui.*;
 import arc.scene.ui.layout.*;
 import arc.struct.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.ctype.*;
 import mindustry.gen.*;
 import mindustry.graphics.*;
@@ -102,19 +103,19 @@ public class BannedContentDialog<T extends UnlockableContent> extends BaseDialog
             table.button("@addall", Icon.add, () -> {
                 contentSet.addAll(filteredContent);
                 rebuildTables();
-            }).disabled(button -> contentSet.toSeq().containsAll(filteredContent)).padTop(10f).bottom().fillX();
+            }).disabled(button -> contentSet.toSeq().containsAll(filteredContent)).padTop(10f).bottom().fillX().with(ClientTheme::alignToIcon); // Client related
         }).fill().expandY().uniform();
 
         if(Core.graphics.isPortrait()) cont.row();
 
         var cell2 = cont.table(table -> {
             if(type == ContentType.block){
-                table.add("@unbannedblocks").color(Pal.accent).padBottom(-1).top().row();
+                table.add("@unbannedblocks").color(ClientTheme.heading()).padBottom(-1).top().row();
             }else{
-                table.add("@unbannedunits").color(Pal.accent).padBottom(-1).top().row();
+                table.add("@unbannedunits").color(ClientTheme.heading()).padBottom(-1).top().row();
             }
 
-            table.image().color(Pal.accent).height(3f).padBottom(5f).fillX().top().row();
+            table.image().color(ClientTheme.rule()).height(3f).padBottom(5f).fillX().top().row();
             table.pane(table2 -> deselectedTable = table2).fill().expand().row();
             table.button("@addall", Icon.add, () -> {
                 contentSet.removeAll(filteredContent);
@@ -124,7 +125,7 @@ public class BannedContentDialog<T extends UnlockableContent> extends BaseDialog
                 array = array.copy();
                 array.removeAll(contentSet.toSeq());
                 return array.containsAll(filteredContent);
-            }).padTop(10f).bottom().fillX();
+            }).padTop(10f).bottom().fillX().with(ClientTheme::alignToIcon); // Client related
         }).fill().expandY().uniform();
         if(Core.graphics.isPortrait()){
             cell2.padTop(10f);

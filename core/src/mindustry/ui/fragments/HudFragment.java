@@ -297,15 +297,16 @@ public class HudFragment{
 
         //paused table
         parent.fill(t -> {
-            float sidePad = dsize * 5 + 4f;
+            float sidePad = ClientTheme.hud() ? 0f : dsize * 5 + 4f; // Client related
             t.name = "paused";
             t.top().visible(() -> state.isPaused() && shown() && !netServer.isWaitingForPlayers() && !(mobile && Core.graphics.isPortrait())).touchable = Touchable.disabled;
-            t.table(Styles.black6, top -> {
+            var strip = t.table(ClientTheme.hud() ? ClientTheme.hudPanel : Styles.black6, top -> { // Client related
                 top.label(() -> state.gameOver && state.isCampaign() ? "@sector.curlost" : "@paused")
-                .style(Styles.outlineLabel).pad(8f);
+                .style(Styles.outlineLabel).pad(ClientTheme.hud() ? 0f : 8f);
                 top.spacerX(() -> sidePad + Core.scene.marginLeft - Core.scene.marginRight);
-            }).height(pauseHeight).growX()
-            .padLeft(sidePad);
+            }).height(pauseHeight);
+            if(ClientTheme.hud()) strip.minWidth(180f).padTop(ClientTheme.hudInset);
+            else strip.growX().padLeft(sidePad);
         });
 
         //pause disabled table
@@ -318,7 +319,9 @@ public class HudFragment{
                     pauseDisableDur = 0f;
                 }
             });
-            t.table(Styles.black6, top -> top.label(() -> "@pause.disabled").style(Styles.outlineLabel).pad(8f)).height(pauseHeight).growX();
+            var strip = t.table(ClientTheme.hud() ? ClientTheme.hudPanel : Styles.black6, top -> top.label(() -> "@pause.disabled").style(Styles.outlineLabel).pad(ClientTheme.hud() ? 0f : 8f)).height(pauseHeight); // Client related
+            if(ClientTheme.hud()) strip.minWidth(180f).padTop(ClientTheme.hudInset);
+            else strip.growX();
         });
 
         //left/right gutter areas
@@ -349,7 +352,8 @@ public class HudFragment{
             t.visible(() -> shown() && Core.settings.getBool("minimap")); // FINISHME: Only hide minimap when doing so, use a collapser to shrink it maybe? Idk
             t.name = "minimap/position";
             //tile hud
-            t.add(new TileInfoFragment()).name("tilehud").top();
+            if(ClientTheme.hud()) t.margin(ClientTheme.hudInset); // Client related
+            t.add(new TileInfoFragment()).name("tilehud").top().padRight(ClientTheme.hud() ? ClientTheme.hudGap : 0f);
             //minimap
             t.add(new Minimap()).name("minimap").top();
             t.row();
@@ -369,6 +373,7 @@ public class HudFragment{
         parent.fill(cont -> {
             cont.name = "overlaymarker";
             cont.top().left();
+            if(ClientTheme.hud()) cont.margin(ClientTheme.hudInset); // Client related
 
             if(mobile){
                 //for better inset visuals
@@ -499,7 +504,12 @@ public class HudFragment{
             wavesMain.visible(() -> shown() && !state.isEditor());
             wavesMain.top().left().name = "waves";
 
-            wavesMain.table(s -> {
+            // Client related: the sections below share one panel
+            boolean panel = ClientTheme.hud();
+            Table status = panel ? wavesMain.table(ClientTheme.hudPanel).width(dsize * 5 + 4f).get() : wavesMain;
+            Drawable section = panel ? Styles.none : Tex.wavepane;
+
+            status.table(s -> {
                 //wave info button with text
                 s.add(makeStatusTable()).grow().name("status");
 
@@ -517,14 +527,20 @@ public class HudFragment{
                     }else{
                         logic.skipWave();
                     }
-                }).growY().fillX().right().width(40f).name("skip").get().toBack();
-            }).width(dsize * 5 + 4f).name("statustable");
+                }).growY().fillX().right().width(40f).name("skip").with(b -> {
+                    if(!panel) return;
+                    b.setStyle(new ImageButtonStyle(Styles.clearNonei){{ imageUp = Icon.play; }});
+                    b.visible(this::canSkipWave);
+                }).get().toBack();
+            }).width(panel ? dsize * 5 + 4f - 12f : dsize * 5 + 4f).name("statustable");
 
             if(Core.settings.getBool("activemodesdisplay")){
                 //Active modes display
-                wavesMain.row();
-                wavesMain.table(Tex.wavepane, st -> {
-                    var a = 0.5f;
+                status.row();
+                if(panel) status.image(Tex.whiteui).color(ClientTheme.hover).height(2f).growX().padTop(3f).padBottom(3f).row();
+                status.table(section, st -> {
+                    if(panel) st.left();
+                    var a = panel ? 1f : 0.5f;
                     //i dont think there is anything better
                     modeIcon(st, () -> showingTurrets, () -> showingTurrets ^= true, Icon.turret.tint(1, 0.33f, 0.33f, a), "Showing Turrets", Binding.showTurretRanges);
                     modeIcon(st, () -> showingAllyTurrets, () -> showingAllyTurrets ^= true, Icon.turret.tint(0.67f, 1, 0.67f, a), "Showing Ally Turrets", Binding.showAlliedTurretRanges);
@@ -532,6 +548,7 @@ public class HudFragment{
                         modeIcon(st, () -> showingInvTurrets, () -> showingInvTurrets ^= true, Icon.turret.tint(1, 0.67f, 0.33f, a), "Inverting Ground/Air", Binding.showInvertedTurretRanges);
                     modeIcon(st, () -> hidingUnits, () -> hidingUnits ^= true, new SlashTextureRegionDrawable(Icon.units.getRegion(), new Color(1f, 1f, 1f, a)), "Hiding Units", Binding.invisibleUnits);
                     modeIcon(st, () -> hidingAirUnits, () -> hidingAirUnits ^= true, new SlashTextureRegionDrawable(Icon.planeOutline.getRegion(), new Color(1f, 1f, 1f, a)), "Hiding Air Units", Binding.invisibleAirUnits);
+                    modeIcon(st, () -> hidingBots, () -> hidingBots ^= true, new SlashTextureRegionDrawable(Icon.android.getRegion(), new Color(1f, 1f, 1f, a)), "Hiding Helper Bots", Binding.invisibleBots);
                     modeIcon(st, () -> hidingBlocks, () -> hidingBlocks ^= true, new SlashTextureRegionDrawable(Icon.layers.getRegion(), new Color(1f, 1f, 1f, a)), "Hiding Blocks", Binding.hideBlocks);
                     modeIcon(st, () -> hidingPlans, () -> hidingPlans ^= true, new SlashTextureRegionDrawable(Icon.effect.getRegion(), new Color(0.5f, 0.5f, 0.5f, a)), "Hiding Plans", Binding.hidePlans);
                     modeIcon(st, () -> showingMassDrivers, () -> showingMassDrivers ^= true, new TextureRegionDrawable(Blocks.massDriver.region), "Showing Massdriver Links", Binding.showMassdriverConfigs);
@@ -548,17 +565,18 @@ public class HudFragment{
                 }).marginTop(3).marginBottom(3).growX().get();
             }
 
-            wavesMain.row();
+            status.row();
+            if(panel) status.image(Tex.whiteui).color(ClientTheme.hover).height(2f).growX().padTop(3f).row();
 
             // Power bar + payload + status effects display
             var powerInfo = Core.settings.getBool("powerinfo", true);
-            var powPayStat = wavesMain.table(Tex.wavepane, st -> {
+            var powPayStat = status.table(section, st -> {
                 if (powerInfo) {
                     PowerInfo.getBars(st);
                     st.row();
                 }
                 addInfoTable(st.table().growX().get());
-            }).marginTop(6).marginBottom(3).growX().get();
+            }).marginTop(panel ? 5 : 6).marginBottom(panel ? 0 : 3).growX().get();
             powPayStat.visible(() -> powerInfo || !player.dead() && (player.unit() instanceof Payloadc p && p.payloadUsed() > 0 || player.unit().statusBits() != null && !player.unit().statusBits().isEmpty()));
 
             editorMain.name = "editor";
@@ -671,6 +689,15 @@ public class HudFragment{
             t.visible(this::shown);
 
             t.name = "coreinfo";
+            if(ClientTheme.hud()){ // Client related: centered on the screen, or between the panels beside it if it would cover them
+                Runnable place = () -> {
+                    boolean narrow = ClientTheme.hudNarrow();
+                    t.margin(ClientTheme.hudInset);
+                    if(narrow) t.marginLeft(ClientTheme.hudInset + dsize * 5 + 4f).marginRight(ClientTheme.hudInset + 152f);
+                };
+                place.run();
+                Events.on(ResizeEvent.class, e -> place.run());
+            }
 
             t.collapser(v -> v.add().height(pauseHeight), () -> !netServer.isWaitingForPlayers() && (state.isPaused() || pauseDisableDur > 0f)).row();
 
@@ -693,7 +720,7 @@ public class HudFragment{
                 });
 
                 //'core is under attack' table
-                c.collapser(top -> top.background(Styles.black6).add("@coreattack").pad(8)
+                c.collapser(top -> top.background(ClientTheme.hud() ? ClientTheme.hudPanel : Styles.black6).add("@coreattack").pad(ClientTheme.hud() ? 2 : 8)
                 .with(co -> {
                     co.tapped(() -> {
                         if(control.lastDamagedCore != null){
@@ -828,6 +855,20 @@ public class HudFragment{
         }}
             : icon instanceof TextureRegionDrawable d ? d.tint(gray)
             : null;
+        if(ClientTheme.hud()){ // Client related: a toggle that is on is lit, one that is off stays legible
+            Color off = ClientTheme.muted.cpy().a(0.5f);
+            var offIcon = icon instanceof SlashTextureRegionDrawable s ? new SlashTextureRegionDrawable(s.getRegion(), off){{
+                slashColor = off;
+                slashColorBack = off;
+            }} : icon instanceof TextureRegionDrawable d ? (Drawable)new TextureRegionDrawable(d.getRegion()).tint(off) : icon;
+            table.stack(
+                new Image(ClientTheme.hudActive).visible(cond),
+                new Table(t -> t.image(icon).size(22f).scaling(Scaling.fit)).visible(cond),
+                new Table(t -> t.image(offIcon).size(22f).scaling(Scaling.fit)).visible(() -> !cond.get()),
+                clicklayer
+            ).size(30f).pad(1f).tooltip(t -> t.background(ClientTheme.hudPanel).add(tooltipText).style(Styles.outlineLabel));
+            return;
+        }
         table.stack(
             new Image(icon).visible(cond),
             new Image(disabledIcon).visible(() -> !cond.get()),
@@ -1005,7 +1046,8 @@ public class HudFragment{
     }
 
     private Table makeStatusTable(){
-        Table table = new Table(Tex.wavepane);
+        boolean panel = ClientTheme.hud(); // Client related
+        Table table = new Table(panel ? Styles.none : Tex.wavepane);
 
         StringBuilder ibuild = new StringBuilder();
 
@@ -1180,7 +1222,7 @@ public class HudFragment{
                             shieldMax[0] = ff.max;
                         } else if(ab instanceof ShieldArcAbility sa){
                             shield[0] = sa.data;
-                            shieldMax[0] = sa.max;
+                            shieldMax[0] = sa.scaledMax(player.unit());
                         } else {
                             shield[0] = player.unit().shield;
                             shieldMax[0] = 0;
@@ -1204,7 +1246,15 @@ public class HudFragment{
         Cell[] lcell = {null};
         boolean[] couldSkip = {true};
 
-        lcell[0] = table.labelWrap(() -> {
+        // Client related: the wave number is a title of its own above the rest of the status
+        String[] waveTitle = {""};
+        Table info = panel ? table.table().growX().left().padLeft(8f).get() : table;
+        if(panel){
+            info.collapser(c -> c.label(() -> waveTitle[0]).style(new Label.LabelStyle(Fonts.title, Color.white)).left().growX(), () -> !waveTitle[0].isEmpty()).growX().left().row();
+        }
+
+        lcell[0] = info.labelWrap(() -> {
+            waveTitle[0] = "";
 
 //            //update padding depend on whether the button to the right is there
 //            boolean can = canSkipWave();
@@ -1270,12 +1320,13 @@ public class HudFragment{
                 return builder;
             }
 
-            if(state.rules.winWave > 1 && state.rules.winWave >= state.wave){
-                builder.append(wavefc.get(state.wave, state.rules.winWave));
+            CharSequence waveText = state.rules.winWave > 1 && state.rules.winWave >= state.wave ?
+                wavefc.get(state.wave, state.rules.winWave) : wavef.get(state.wave);
+            if(panel){
+                waveTitle[0] = waveText.toString();
             }else{
-                builder.append(wavef.get(state.wave));
+                builder.append(waveText).append("\n");
             }
-            builder.append("\n");
 
             if(state.rules.attackMode){
                 int sum = Math.max(state.teams.present.sum(t -> t.team != player.team() ? t.cores.size : 0), 1);
@@ -1298,7 +1349,7 @@ public class HudFragment{
             }
 
             return builder;
-        }).growX().pad(8f);
+        }).growX().pad(panel ? 0f : 8f);
 
         table.row();
 

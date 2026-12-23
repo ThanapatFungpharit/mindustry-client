@@ -25,10 +25,17 @@ import mindustry.world.blocks.units.*
 
 /** Finds buildings on the map, optionally filtered by their configuration (sorter item, unloader item, message text...). */
 object FindDialog : BaseDialog("@client.find") {
-    private const val gridColumns = 8
-    private const val gridSize = gridColumns * 2
+    private const val rows = 2
     private const val cellSize = 60f
-    private const val contentWidth = gridColumns * (cellSize + 4f)
+    private const val minColumns = 4
+    private const val maxColumns = 8
+
+    /** Responsive: recomputed from the window width on resize so the grid fits narrow and wide screens. */
+    private var columns = maxColumns
+    private val gridSize get() = columns * rows
+    private val contentWidth get() = columns * (cellSize + 4f)
+    /** Cells whose width tracks [contentWidth]; kept so they can be resized in place. */
+    private val widthCells = mutableListOf<Cell<*>>()
 
     private val searchField = TextField()
     private val allyOnly = CheckBox("@client.find.allyonly")
@@ -52,16 +59,32 @@ object FindDialog : BaseDialog("@client.find") {
 
     init {
         cont.top()
-        cont.table { top ->
+        widthCells.add(cont.table { top ->
             top.image(Icon.zoom).padRight(8f)
             top.add(searchField).growX()
             top.add(allyOnly).padLeft(12f)
-        }.width(contentWidth).padBottom(8f).row()
+        }.padBottom(8f))
+        cont.row()
         searchField.setMessageText("@client.find.search")
-        cont.add(grid).width(contentWidth).row()
-        cont.image().color(Pal.gray).height(3f).width(contentWidth).pad(8f, 0f, 8f, 0f).row()
-        cont.add(header).width(contentWidth).left().row()
-        cont.add(configTable).width(contentWidth).padTop(6f).row()
+        widthCells.add(cont.add(grid))
+        cont.row()
+        widthCells.add(cont.image().color(Pal.gray).height(3f).pad(8f, 0f, 8f, 0f))
+        cont.row()
+        widthCells.add(cont.add(header).left())
+        cont.row()
+        widthCells.add(cont.add(configTable).padTop(6f))
+        cont.row()
+
+        columns = computeColumns()
+        applyWidths()
+        onResize {
+            val newColumns = computeColumns()
+            if (newColumns != columns) {
+                columns = newColumns
+                applyWidths()
+                updateGuesses()
+            }
+        }
 
         searchField.typed { updateGuesses() }
         allyOnly.changed { refresh() }
@@ -88,7 +111,9 @@ object FindDialog : BaseDialog("@client.find") {
         updateGuesses()
     }
 
-    private fun candidate(build: Building) = !allyOnly.isChecked || build.team == player.team()
+    /** Enemy buildings only count once they have been seen: the dialog must not reveal what the fog hides. */
+    private fun candidate(build: Building) = build.team == player.team() ||
+        (!allyOnly.isChecked && (build.wasVisible || !build.inFogTo(player.team())))
 
     private fun updateGuesses() {
         val query = searchField.text.trim()
@@ -101,6 +126,14 @@ object FindDialog : BaseDialog("@client.find") {
             }.thenByDescending { counts[it] })
         }.take(gridSize)
         select(guesses.firstOrNull())
+    }
+
+    /** How many grid columns fit in the current window, clamped to a readable range. */
+    private fun computeColumns(): Int = ClientTheme.fitColumns(cellSize + 4f, minColumns, maxColumns)
+
+    private fun applyWidths() {
+        widthCells.forEach { it.width(contentWidth) }
+        cont.invalidateHierarchy()
     }
 
     private fun select(block: Block?) {
@@ -132,7 +165,7 @@ object FindDialog : BaseDialog("@client.find") {
                 .checked { block == selected }
                 .tooltip(block.localizedName)
                 .size(cellSize).pad(2f)
-            if ((i + 1) % gridColumns == 0) grid.row()
+            if ((i + 1) % columns == 0) grid.row()
         }
     }
 
@@ -253,6 +286,7 @@ object FindDialog : BaseDialog("@client.find") {
             ClientVars.lastSentPos.set(closest.tileX().toFloat(), closest.tileY().toFloat())
             val msg = ui.chatfrag.addMsg(Core.bundle.format("client.find.found", name, closest.tileX().toString(), closest.tileY().toString(), results.size))
             NetClient.findCoords(msg)
+            FindMarker.show(closest, results)
         }
         Core.app.post(::hide)
     }

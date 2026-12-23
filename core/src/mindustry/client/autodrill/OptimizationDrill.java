@@ -82,9 +82,9 @@ public class OptimizationDrill {
         Seq<BuildPlan> allPlans = new Seq<>();
         Seq<Tile> selection = new Seq<>();
 
-        int maxTries = Core.settings.getInt("autodrill-optimization-quality", 2) * 1000;
+        int maxTries = Core.settings.getInt("autodrill-optimization-quality") * 1000;
 
-        long deadline = Time.millis() + SEARCH_MS_PER_QUALITY * Core.settings.getInt("autodrill-optimization-quality", 2);
+        long deadline = Time.millis() + SEARCH_MS_PER_QUALITY * Core.settings.getInt("autodrill-optimization-quality");
 
         recursiveMaxSearch(tiles, drill, scores, selection, new Seq<>(), 0, new Seq<>(), maxTries, 0, deadline);
 
@@ -100,7 +100,7 @@ public class OptimizationDrill {
         allPlans.addAll(drillPlans);
 
         // Optional water extractors (power is left to the player)
-        if (waterExtractors && Core.settings.getBool("autodrill-place-water-extractors", true)) {
+        if (waterExtractors && Core.settings.getBool("autodrill-place-water-extractors")) {
             placeSupport(drillPlans, drill, Blocks.waterExtractor, grid, allPlans);
         }
 

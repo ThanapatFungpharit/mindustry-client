@@ -291,6 +291,9 @@ public class MinimapRenderer{
         }
         Draw.reset();
 
+        // Client related: results of the find dialog
+        mindustry.client.utils.FindMarker.drawMap(fullView ? Tmp.r1.set(0f, 0f, world.unitWidth(), world.unitHeight()) : rect, scaleFactor);
+
         Draw.trans(Tmp.m2);
     }
 

@@ -1,16 +1,13 @@
 package mindustry.client.scheme.tools;
 
 import arc.Events;
-import arc.struct.ObjectIntMap;
 import arc.struct.Seq;
-import mindustry.content.StatusEffects;
 import mindustry.entities.abilities.Ability;
 import mindustry.entities.abilities.ForceFieldAbility;
 import mindustry.entities.abilities.ShieldArcAbility;
 import mindustry.game.EventType.*;
 import mindustry.gen.Groups;
 import mindustry.gen.Unit;
-import mindustry.type.UnitType;
 
 import static arc.Core.*;
 import static mindustry.Vars.*;
@@ -22,12 +19,6 @@ public class UnitsCache {
 
     public ShieldArcAbility ability;
     public Seq<Unit> cache = new Seq<>();
-
-    public float waveHealth;
-    public float waveShield;
-
-    public ObjectIntMap<UnitType> waveUnits = new ObjectIntMap<>();
-    public ObjectIntMap<UnitType> waveBosses = new ObjectIntMap<>();
 
     public void load() {
         Events.run(WorldLoadEvent.class, () -> app.post(this::refresh));
@@ -77,22 +68,6 @@ public class UnitsCache {
 
     public void refresh() {
         if (!cache.isEmpty()) cache();
-    }
-
-    public void refreshWaveInfo() {
-		waveHealth = waveShield = 0;
-        waveUnits.clear();
-        waveBosses.clear();
-
-        state.rules.spawns.each(group -> group.type != null, group -> {
-            int amount = group.getSpawned(state.wave - 1);
-            if (amount == 0) return;
-
-            waveHealth += group.type.health * amount;
-            waveShield += group.getShield(state.wave - 1);
-            waveUnits.put(group.type, amount);
-            if (group.effect == StatusEffects.boss) waveBosses.put(group.type, amount);
-        });
     }
 
     public void cache() {

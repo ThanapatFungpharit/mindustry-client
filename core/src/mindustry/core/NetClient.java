@@ -394,8 +394,8 @@ public class NetClient implements ApplicationListener{
     //equivalent to above method but there's no sender and no console log
     @Remote(called = Loc.server, targets = Loc.server)
     public static void sendMessage(String message){
+        if(Vars.ui == null) return; // Client related: checked first, Server (client code) can't initialize on a dedicated server
         if(Server.current.blockMessage(message, message, null)) return;
-        if(Vars.ui == null) return;
 
         if (Core.settings.getBool("logmsgstoconsole") && net.client()) Log.infoTag("Chat (Server)", Strings.stripColors(InvisibleCharCoder.INSTANCE.strip(message)));
         message = processCoords(message, true);

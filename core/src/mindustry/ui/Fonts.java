@@ -34,7 +34,7 @@ public class Fonts{
     public static ObjectMap<String, String> stringIcons = new ObjectMap<>();
     private static ObjectMap<String, TextureRegion> largeIcons = new ObjectMap<>();
 
-    public static Font def, outline, icon, iconLarge, tech, logic, monospace;
+    public static Font def, title, flat, outline, icon, iconLarge, tech, logic, monospace;
 
     public static int getUnicode(String content){
         return unicodeIcons.get(content, 0);
@@ -66,6 +66,28 @@ public class Fonts{
         FreeTypeFontParameter param = fontParameter();
 
         Core.assets.load("default", Font.class, new FreeTypeFontLoaderParameter(mainFont, param)).loaded = f -> Fonts.def = f;
+
+        // Client related: dialog titles, rendered at their own size since scaling up the default font blurs it
+        Core.assets.load("title", Font.class, new FreeTypeFontLoaderParameter(mainFont, new FreeTypeFontParameter(){{
+            size = 28;
+            incremental = true;
+            characters = "\u0000 ";
+            fallback.add(() -> Fonts.def);
+        }})).loaded = f -> {
+            Fonts.title = f;
+            f.getData().markupEnabled = true;
+        };
+
+        // Client related: the default font without its shadow, for dark text on the accent color
+        Core.assets.load("flat", Font.class, new FreeTypeFontLoaderParameter(mainFont, new FreeTypeFontParameter(){{
+            size = 18;
+            incremental = true;
+            characters = "\u0000 ";
+            fallback.add(() -> Fonts.def);
+        }})).loaded = f -> {
+            Fonts.flat = f;
+            f.getData().markupEnabled = true;
+        };
 
         Core.assets.load("monospace", Font.class, new FreeTypeFontLoaderParameter("fonts/monospace.woff", new FreeTypeFontParameter(){{
             size = 16;
@@ -108,6 +130,12 @@ public class Fonts{
                 shadowOffsetY = 2;
                 characters = "\u0000 ";
             }})).loaded = f -> Fonts.def.data.setOverride(f.data);
+
+            Core.assets.load("font_jp_title", Font.class, new FreeTypeFontLoaderParameter("fonts/font_jp.woff", new FreeTypeFontParameter(){{
+                size = 28;
+                incremental = true;
+                characters = "\u0000 ";
+            }})).loaded = f -> Fonts.title.data.setOverride(f.data);
 
             Core.assets.load("font_jp_outline", Font.class, new FreeTypeFontLoaderParameter("fonts/font_jp.woff", new FreeTypeFontParameter(){{
                 size = 18;

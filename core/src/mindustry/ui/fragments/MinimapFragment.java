@@ -11,6 +11,7 @@ import arc.scene.event.*;
 import arc.scene.ui.*;
 import arc.scene.ui.layout.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.*;
 import mindustry.core.*;
 import mindustry.gen.*;
@@ -144,7 +145,12 @@ public class MinimapFragment{
             t.visible(() -> shown);
             t.update(() -> t.setBounds(0, 0, Core.graphics.getWidth(), Core.graphics.getHeight()));
 
-            t.add("@minimap").style(Styles.outlineLabel).pad(10f);
+            t.add("@minimap").style(Styles.outlineLabel).pad(10f).with(l -> { // Client related: the map runs behind it
+                if(!ClientTheme.enabled()) return;
+                ClientTheme.makeTitle(l);
+                l.getStyle().background = ClientTheme.hudPanel;
+                l.setStyle(l.getStyle());
+            });
             t.row();
             t.add().growY();
             t.row();

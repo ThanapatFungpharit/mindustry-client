@@ -11,7 +11,6 @@ import mindustry.core.*;
 import mindustry.gen.*;
 import mindustry.world.*;
 
-import java.util.concurrent.atomic.*;
 
 public class TileInfoFragment extends Table {
     public static int[] lastPos = new int[]{-1};
@@ -19,12 +18,14 @@ public class TileInfoFragment extends Table {
     private static final int displayLogs = 7; // Number of logs to display
 
     public TileInfoFragment() { // FINISHME: Rewrite this in a non horrible way in kotlin, this is horrendous
-        setBackground(Tex.wavepane);
-        marginRight(6);
+        boolean panel = ClientTheme.hud();
+        setBackground(panel ? ClientTheme.hudPanel : Tex.wavepane);
+        if (!panel) marginRight(6);
         Image img = new Image();
-        add(img).size(63).padRight(6);
+        add(img).size(panel ? 40 : 63).padRight(6);
         Label label = new Label("");
-        add(label).height(126);
+        var cell = add(label);
+        if (!panel) cell.height(126); // The panel is only as tall as its logs
         visible(() -> Core.settings.getBool("tilehud"));
         var builder = new StringBuilder();
         update(() -> {
@@ -51,7 +52,7 @@ public class TileInfoFragment extends Table {
 
             builder.setLength(0);
             for (var item : logs) builder.append(item.toShortString()).append(" (").append(UI.formatMinutesFromMillis(Time.timeSinceMillis(item.getTime().toEpochMilli()))).append(")\n");
-            if (pending && logs.size() < displayLogs) builder.append("[accent]Server Logs Pending[]\n"); // Append if the logs aren't already full since these are always older than client logs FINISHME: Bundle
+            if (pending && logs.size() < displayLogs) builder.append(Core.bundle.get("client.tilelogs.pending")).append("\n"); // Append if the logs aren't already full since these are always older than client logs
             label.setText(builder.length() == 0 ? "" : builder.substring(0, builder.length() - 1)); // This is awful
         });
     }

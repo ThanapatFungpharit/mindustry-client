@@ -13,6 +13,7 @@ import arc.struct.*;
 import arc.util.*;
 import arc.util.Http.*;
 import arc.util.serialization.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.*;
 import mindustry.core.*;
 import mindustry.client.utils.*;
@@ -157,9 +158,9 @@ public class ModBrowserDialog extends BaseDialog{
             setFillParent(true);
             cont.margin(15);
 
-            cont.add("@mod.dependencies.status").color(Pal.accent).center();
+            cont.add("@mod.dependencies.status").color(ClientTheme.heading()).center();
             cont.row();
-            cont.image().width(300f).pad(2).height(4f).color(Pal.accent);
+            cont.image().width(300f).pad(2).height(4f).color(ClientTheme.rule());
             cont.row();
 
             cont.pane(p -> {
@@ -189,7 +190,7 @@ public class ModBrowserDialog extends BaseDialog{
             cont.row();
 
             if(success.any()){
-                cont.image().width(300f).pad(2).height(4f).color(Pal.accent);
+                cont.image().width(300f).pad(2).height(4f).color(ClientTheme.rule());
                 cont.row();
                 cont.add("@mods.reloadexit").center();
                 cont.row();

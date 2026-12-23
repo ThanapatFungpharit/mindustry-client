@@ -9,6 +9,7 @@ import arc.scene.ui.layout.*;
 import arc.struct.*;
 import arc.util.*;
 import arc.util.serialization.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.*;
 import mindustry.audio.*;
 import mindustry.content.*;
@@ -389,8 +390,8 @@ public class CustomRulesDialog extends BaseDialog{
 
     void addToMain(Table category, String title){
         if(category.hasChildren()){
-            main.add(title).color(Pal.accent).padTop(20).padRight(100f).padBottom(-3).fillX().left().pad(5).row();
-            main.image().color(Pal.accent).height(3f).padRight(100f).padBottom(20).fillX().left().pad(5).row();
+            main.add(title).color(ClientTheme.heading()).padTop(20).padRight(100f).padBottom(-3).fillX().left().pad(5).row();
+            main.image().color(ClientTheme.rule()).height(3f).padRight(100f).padBottom(20).fillX().left().pad(5).row();
             main.add(category).row();
         }
     }

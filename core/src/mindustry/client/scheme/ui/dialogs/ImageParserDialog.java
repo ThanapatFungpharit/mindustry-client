@@ -10,7 +10,6 @@ import mindustry.ui.Styles;
 import mindustry.ui.dialogs.BaseDialog;
 import mindustry.ui.dialogs.SchematicsDialog.SchematicImage;
 import mindustry.world.blocks.logic.LogicDisplay;
-import mindustry.client.scheme.SchemeVars;
 import mindustry.client.scheme.tools.ImageParser;
 import mindustry.client.scheme.tools.ImageParser.Config;
 import mindustry.client.scheme.ui.TextSlider;

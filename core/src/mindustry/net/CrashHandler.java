@@ -28,7 +28,7 @@ public class CrashHandler{
         var group = lastHost != null ? lastHost.group != null ? lastHost.group : ui.join.communityHosts.contains(h -> h.equals(lastHost)) ? ui.join.communityHosts.find(h -> h.equals(lastHost)).group : null : null;
 
         String report = "Ohno, the game has crashed. Report this at: " + clientDiscord + "\n";
-        if(cause != null) report += "The mod '" +  cause.meta.displayName + "' (" + cause.name + ") has caused foo's client to crash\n.";
+        if(cause != null) report += "The mod '" +  cause.meta.displayName + "' (" + cause.name + ") has caused null to crash\n.";
         report += "\nCopy paste the report below when reporting:\n```java\n";
 
         var enabledMods = mods == null ? null : mods.list().select(m -> m.shouldBeEnabled() && m.isSupported());

@@ -6,6 +6,7 @@ import arc.scene.ui.*;
 import arc.scene.ui.layout.*;
 import arc.struct.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.game.EventType.*;
 import mindustry.gen.*;
 import mindustry.graphics.*;
@@ -59,7 +60,7 @@ public class AboutDialog extends BaseDialog{
             }).size(h - 5, h);
 
             table.table(inset -> {
-                inset.add("[accent]" + link.title).growX().left();
+                inset.add((ClientTheme.enabled() ? "" : "[accent]") + link.title).growX().left();
                 inset.row();
                 inset.labelWrap(link.description).width(w - 100f - h).color(Color.lightGray).growX();
             }).padLeft(8);
@@ -92,7 +93,7 @@ public class AboutDialog extends BaseDialog{
         dialog.cont.add("@credits.text").fillX().wrap().get().setAlignment(Align.center);
         dialog.cont.row();
         if(!contributors.isEmpty()){
-            dialog.cont.image().color(Pal.accent).fillX().height(3f).pad(3f);
+            dialog.cont.image().color(ClientTheme.rule()).fillX().height(3f).pad(3f);
             dialog.cont.row();
             dialog.cont.add("@contributors");
             dialog.cont.row();

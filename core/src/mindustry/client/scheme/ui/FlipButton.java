@@ -7,7 +7,7 @@ import mindustry.ui.*;
 /** Collapse/expand toggle used by the scheme HUD panels (from Scheme Size). */
 public class FlipButton extends ImageButton {
 
-    public boolean fliped;
+    public boolean fliped = true;
     /** Called after every flip. */
     public Runnable onFlip = () -> {};
 

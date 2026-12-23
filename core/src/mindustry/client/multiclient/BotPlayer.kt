@@ -11,18 +11,17 @@ import mindustry.gen.Unit
 import mindustry.type.*
 import mindustry.world.*
 
-enum class BotTask { FOLLOW, BUILD, FIGHT, MINE }
+enum class BotTask { FOLLOW, BUILD, FIGHT, MINE, /** Its own job, see [BotZones] */ ZONE, /** Badly hurt: getting repaired, see [BotRepair] */ REPAIR }
 
 /** An item transfer the main player just did, for a bot to copy once it gets in range: deposit, or take [item]. */
 class Errand(@JvmField val build: Building, @JvmField val item: Item?, @JvmField val expires: Long)
 
 /**
- * One simulated player: its own server session ([BotConnection]), its own player entity on the server, and a detached
+ * One simulated player: its own [BotLink] (a server session, or a local stand-in in single player), its own player entity, and a detached
  * "shadow" unit that [AssistantAI] drives locally. The shadow is never added to the world. Its state is sent to the
  * server in client snapshots, the same way [mindustry.core.NetClient.sync] sends the real player's unit.
  */
-class BotPlayer(val identity: BotIdentity, ip: String, port: Int) {
-    val connection = BotConnection(identity, ip, port)
+class BotPlayer(val identity: BotIdentity, val connection: BotLink) {
     val ai = AssistantAI(this)
     val transferActor = BotTransferActor(this)
     /** The bot's own auto transfer, on while the main player has theirs on; planned together with the main player's and the other bots'. */
@@ -40,6 +39,8 @@ class BotPlayer(val identity: BotIdentity, ip: String, port: Int) {
     val assigned = Seq<BuildPlan>()
     /** [assigned] holds one plan someone else is building, which this bot helps with to speed it up (see BotCoordinator.helpBuild). */
     var helping = false
+    /** Notices when this bot's building gets nowhere (see [BuildReadiness]). */
+    val buildWatch = BuildReadiness.Watch()
     var target: Teamc? = null
     /** The damaged building this bot repairs, so that other healing bots pick different ones. Set by [AssistantAI]. */
     var healTarget: Building? = null
@@ -47,6 +48,11 @@ class BotPlayer(val identity: BotIdentity, ip: String, port: Int) {
     var ore: Tile? = null
     /** A transfer to copy, done by [AssistantAI] when it reaches [Errand.build]. */
     var errand: Errand? = null
+
+    /** The repair point this bot is getting repaired at, if it is. Managed by [BotRepair], like the two below. */
+    var repairAt: Building? = null
+    val repairWatch = BuildReadiness.Watch()
+    var repairRetryAt = 0L
 
     private val packet = ClientSnapshotCallPacket()
     private var shadowUnitId = -1
@@ -67,6 +73,11 @@ class BotPlayer(val identity: BotIdentity, ip: String, port: Int) {
     fun update() {
         if (connection.state != BotConnection.State.CONFIRMED) return
         if (confirmedAt == -1L) confirmedAt = Time.millis()
+        // A local bot knows its player, and no server assigns it a team
+        (connection as? LocalBotLink)?.botPlayer?.let {
+            playerId = it.id
+            if (it.team() != mindustry.Vars.player.team()) it.team(mindustry.Vars.player.team())
+        }
 
         val p = player ?: return resolvePlayer()
         val real = p.unit()
@@ -100,7 +111,7 @@ class BotPlayer(val identity: BotIdentity, ip: String, port: Int) {
 
         ai.updateUnit()
         // Not in MINE mode (the miner manages its own load) or while copying a transfer of the main player's
-        if (AutoTransfer.enabled && task != BotTask.MINE && errand == null) autoTransfer.update()
+        if (AutoTransfer.enabled && task != BotTask.MINE && task != BotTask.ZONE && task != BotTask.REPAIR && errand == null) autoTransfer.update()
 
         // Integrate velocity like VelComp does on the server
         if (s.type.canBoost) s.elevation = arc.math.Mathf.approachDelta(s.elevation, if (ai.wantsBoost) 1f else 0f, s.type.riseSpeed)
@@ -188,6 +199,7 @@ class BotPlayer(val identity: BotIdentity, ip: String, port: Int) {
         target = null
         ore = null
         errand = null
+        repairAt = null
     }
 
     fun remove(reason: String = "removed") {

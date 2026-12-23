@@ -4,6 +4,7 @@ import arc.*;
 import arc.files.*;
 import arc.math.*;
 import arc.struct.*;
+import arc.util.Log;
 import arc.util.serialization.*;
 import mindustry.mod.*;
 import mindustry.net.*;

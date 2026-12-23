@@ -14,10 +14,14 @@ import mindustry.world.blocks.power.*;
 public class PowerInfo {
     private @Nullable static PowerGraph found;
     public static PowerGraph selected; // The hovered or selected graph
+    private static final Interval timer = new Interval();
 
     public static void update() {
-        var max = Groups.powerGraph.array.max(up -> up.graph().all.size > 0 && up.graph().all.first().team == Vars.player.team(), up -> up.graph().all.size);
-        found = max == null ? null : max.graph();
+        // Finding the largest graph scans every power graph, it doesn't need to happen every tick
+        if(timer.get(10f) || (found != null && (found.all.isEmpty() || found.all.first().team != Vars.player.team()))){
+            var max = Groups.powerGraph.array.max(up -> up.graph().all.size > 0 && up.graph().all.first().team == Vars.player.team(), up -> up.graph().all.size);
+            found = max == null ? null : max.graph();
+        }
         var hoverTile = Vars.control.input.cursorTile();
         selected =
             Core.settings.getBool("highlightselectedgraph") && Vars.control.input.config.isShown() && Vars.control.input.config.getSelected().block instanceof PowerBlock ? Vars.control.input.config.getSelected().power.graph :

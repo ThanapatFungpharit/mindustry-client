@@ -7,7 +7,6 @@ import arc.graphics.Pixmaps;
 import arc.math.geom.Point2;
 import arc.struct.Seq;
 import arc.struct.StringMap;
-import arc.util.Nullable;
 import arc.util.Strings;
 import mindustry.content.Blocks;
 import mindustry.game.Schematic;

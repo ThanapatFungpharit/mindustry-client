@@ -608,7 +608,11 @@ public class Logic implements ApplicationListener{
                 Groups.weather.each(w -> state.envAttrs.add(w.weather.attrs, w.opacity));
 
                 updateEntities();
-                Client.INSTANCE.update();
+                if(!headless){ // Client related: client code can't run on a dedicated server (no netClient/ui)
+                    PerfCounter.clientUpdate.begin();
+                    Client.INSTANCE.update();
+                    PerfCounter.clientUpdate.end();
+                }
 
                 Events.fire(Trigger.afterGameUpdate);
             }
@@ -621,7 +625,7 @@ public class Logic implements ApplicationListener{
             checkGameState();
         }
 
-        PerfCounter.stateUpdate.end(PerfCounter.entityUpdate.latestValueNs());
+        PerfCounter.stateUpdate.end(PerfCounter.entityUpdate.latestValueNs() + PerfCounter.clientUpdate.latestValueNs());
     }
 
     /** @return whether the wave timer is paused due to enemies */

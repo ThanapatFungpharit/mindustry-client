@@ -17,23 +17,24 @@ import arc.scene.ui.layout.*;
 import arc.struct.*;
 import arc.util.*;
 import mindustry.*;
+import mindustry.client.ui.*;
 import mindustry.core.*;
 import mindustry.graphics.g3d.*;
 
 import static arc.Core.*;
 
 public class LoadRenderer implements Disposable{
-    private static final Color color = new Color(Pal.accent).lerp(Color.black, 0.5f);
-    private static final Color colorRed = Pal.breakInvalid.cpy().lerp(Color.black, 0.3f);
-    private static final String red = "[#" + colorRed + "]";
-    private static final String orange = "[#" + color + "]";
+    // Client related: magenta and violet with the client theme, see updateColors()
+    private final Color base = new Color(), color = new Color(), colorRed = new Color();
+    private String red, orange;
+    private @Nullable Boolean themed;
     private static final FloatSeq floats = new FloatSeq();
     private static final boolean preview = false;
 
     private float testprogress = 0f;
     private StringBuilder assetText = new StringBuilder();
     private Bar[] bars;
-    private Mesh mesh = MeshBuilder.buildPlanetGrid(PlanetGrid.create(2), colorRed, 1f);
+    private Mesh mesh;
     private Camera3D cam = new Camera3D();
     private int lastLength = -1;
     private FxProcessor fx;
@@ -73,14 +74,32 @@ public class LoadRenderer implements Disposable{
         };
     }
 
+    /** Settings are only read while this screen is already showing, so the colors are checked again every frame. */
+    private void updateColors(){
+        boolean theme = settings.getBool(ClientTheme.setting, true);
+        if(themed != null && themed == theme) return;
+        themed = theme;
+
+        base.set(theme ? ClientTheme.accent : Pal.accent);
+        color.set(base).lerp(Color.black, theme ? 0.3f : 0.5f);
+        if(theme) colorRed.set(ClientTheme.loadingSecondary);
+        else colorRed.set(Pal.breakInvalid).lerp(Color.black, 0.3f);
+        red = "[#" + colorRed + "]";
+        orange = "[#" + color + "]";
+        lastLength = -1; // The asset list has the colors in its text
+        if(mesh != null) mesh.dispose();
+        mesh = MeshBuilder.buildPlanetGrid(PlanetGrid.create(2), colorRed, 1f);
+    }
+
     @Override
     public void dispose(){
-        mesh.dispose();
+        if(mesh != null) mesh.dispose();
         fx.dispose();
         bloom.dispose();
     }
 
     public void draw(){
+        updateColors();
         if(!preview){
             if(lastFrameTime == 0){
                 lastFrameTime = Time.millis();
@@ -140,7 +159,7 @@ public class LoadRenderer implements Disposable{
 
 
         //square matrix
-        Draw.color(Pal.accent, Color.black, 0.9f);
+        Draw.color(base, Color.black, 0.9f);
 
         Lines.stroke(stroke);
 
@@ -481,7 +500,7 @@ public class LoadRenderer implements Disposable{
 
             Font font = assets.get("outline");
             font.getData().markupEnabled = true;
-            font.setColor(Pal.accent);
+            font.setColor(base);
             Draw.color(Color.black);
             font.draw(red + "[[[[ " + key + " ]]\n" + orange + "<" + Version.modifier + "  " + (Version.build == 0 ? "[init]" : Version.buildString()) + ">", w/2f, h/2f + 110*s, Align.center);
         }

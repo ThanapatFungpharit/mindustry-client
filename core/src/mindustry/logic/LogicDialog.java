@@ -10,6 +10,9 @@ import arc.scene.ui.TextButton.*;
 import arc.scene.ui.layout.*;
 import arc.util.*;
 import mindustry.client.communication.*;
+import mindustry.client.mindcode.*;
+import mindustry.client.mindcode.spi.*;
+import mindustry.client.mindcode.ui.*;
 import mindustry.core.GameState.*;
 import mindustry.ctype.*;
 import mindustry.game.*;
@@ -33,6 +36,10 @@ public class LogicDialog extends BaseDialog{
     @Nullable LExecutor executor;
     GlobalVarsDialog globalsDialog = new GlobalVarsDialog();
     boolean wasRows, wasPortrait, forceRestart;
+    // Client related
+    Table contentArea = new Table();
+    @Nullable MindcodeEditorTable mindcodeEditor;
+    boolean mindcodeMode = false;
 
     public LogicDialog(){
         super("logic");
@@ -50,6 +57,7 @@ public class LogicDialog extends BaseDialog{
             wasPortrait = Core.graphics.isPortrait();
         });
         hidden(() -> { // Foo: We allow viewing enemy logic so we have to check that it's not an enemy block. Additionally, holding shift discards changes.
+            if(mindcodeEditor != null) mindcodeEditor.editor.hideCompletion();
             if (!Core.input.shift() && (executor == null || executor.team == player.team() || !net.client())) consumer.get(canvas.save());
         });
         onResize(() -> {
@@ -68,9 +76,43 @@ public class LogicDialog extends BaseDialog{
             }
         });
 
-        add(canvas).grow().name("canvas");
+        if(MindcodeServiceRegistry.isAvailable()){
+            mindcodeEditor = new MindcodeEditorTable();
+        }
+        rebuildContentArea();
+        add(contentArea).grow().name("canvas");
         row();
         add(buttons).growX().name("canvas");
+    }
+
+    private void rebuildContentArea(){
+        contentArea.clearChildren();
+        if(mindcodeMode && mindcodeEditor != null){
+            contentArea.add(mindcodeEditor).grow();
+        }else{
+            contentArea.add(canvas).grow();
+        }
+    }
+
+    @Override
+    public void hide(){
+        if(mindcodeMode && mindcodeEditor != null && mindcodeEditor.isDirty() && !Core.input.shift()
+            && (executor == null || executor.team == player.team() || !net.client())){
+            if(MindcodeServiceRegistry.isAvailable()){
+                String mlog = mindcodeEditor.compileForClose();
+                if(mlog != null){
+                    canvas.load(mlog);
+                    super.hide();
+                    return;
+                }
+                ui.showConfirm("@confirm", "@client.mindcode.closewitherrors", () -> {
+                    mindcodeEditor.setDirty(false);
+                    super.hide();
+                });
+                return;
+            }
+        }
+        super.hide();
     }
 
     public static Color typeColor(LVar s, Color color){
@@ -251,7 +293,34 @@ public class LogicDialog extends BaseDialog{
         });
 
         buttons.button("@add", Icon.add, () -> showAddDialog(canvas.statements.getChildren().size))
-            .disabled(t -> (executor != null && executor.team != player.team() && net.client() && !state.isEditor()) || canvas.statements.getChildren().size >= LExecutor.maxInstructions);
+            .disabled(t -> mindcodeMode || (executor != null && executor.team != player.team() && net.client() && !state.isEditor()) || canvas.statements.getChildren().size >= LExecutor.maxInstructions);
+
+        if(mindcodeEditor != null){
+            buttons.button("@client.mindcode.toggle", Icon.terminal, () -> toggleMindcodeMode())
+                .update(b -> b.setText(mindcodeMode ? "@client.mindcode.viewmlog" : "@client.mindcode.viewmindcode"));
+        }
+    }
+
+    private void toggleMindcodeMode(){
+        if(mindcodeEditor == null) return;
+        if(!mindcodeMode){
+            mindcodeMode = true;
+            rebuildContentArea();
+            Core.app.post(() -> {
+                if(Core.scene != null) Core.scene.setKeyboardFocus(mindcodeEditor.editor);
+            });
+        }else{
+            mindcodeEditor.editor.hideCompletion();
+            if(mindcodeEditor.isDirty()){
+                mindcodeEditor.compileAndApply(() -> {
+                    mindcodeMode = false;
+                    rebuildContentArea();
+                });
+            }else{
+                mindcodeMode = false;
+                rebuildContentArea();
+            }
+        }
     }
 
     public boolean shouldShowVariables(){
@@ -372,6 +441,17 @@ public class LogicDialog extends BaseDialog{
                 modified.get(result);
             }
         };
+
+        if(mindcodeEditor != null){
+            mindcodeEditor.configure(code, executor, privileged, canvas::save, mlog -> {
+                canvas.load(mlog);
+                forceRestart = true;
+            });
+            mindcodeMode = Core.settings.getBool("mindcode-autoopen", true) && MindcodeSourceStore.findByMlog(code) != null;
+            rebuildContentArea();
+        }else{
+            mindcodeMode = false;
+        }
 
         show();
     }

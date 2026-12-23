@@ -19,15 +19,15 @@ import java.util.*
  * incoming traffic. The bot reads the world from the main client's copy, so it never loads its own.
  * Outgoing packets are generated `*CallPacket`s sent directly, because `Call.*` always goes through [Vars.net].
  */
-class BotConnection(private val identity: BotIdentity, private val ip: String, private val port: Int) {
+class BotConnection(private val identity: BotIdentity, private val ip: String, private val port: Int) : BotLink {
     enum class State { CONNECTING, LOADING, CONFIRMED, CLOSED }
 
-    @Volatile var state = State.CONNECTING
+    @Volatile override var state = State.CONNECTING
         private set
     /** Called on the main thread when the session ends, with a reason. */
-    var onClose: ((String) -> Unit)? = null
+    override var onClose: ((String) -> Unit)? = null
     /** Called on the main thread when the server corrects the bot's position. */
-    var onSetPosition: ((Float, Float) -> Unit)? = null
+    override var onSetPosition: ((Float, Float) -> Unit)? = null
 
     private val client = Client(16384, 32768, BotSerializer())
     private val assetStreamId = Net.getPacketId(AssetRequirementStream())
@@ -36,7 +36,7 @@ class BotConnection(private val identity: BotIdentity, private val ip: String, p
     private var streamRead = 0
     private var streamType: Byte = 0
 
-    fun connect() {
+    override fun connect() {
         Threads.daemon("MultiClient ${identity.name}", client)
         client.addListener(object : NetListener {
             override fun connected(connection: Connection) {
@@ -109,7 +109,7 @@ class BotConnection(private val identity: BotIdentity, private val ip: String, p
     }
 
     /** Main thread only. */
-    fun send(packet: Packet, reliable: Boolean) {
+    override fun send(packet: Packet, reliable: Boolean) {
         if (state == State.CLOSED || !client.isConnected) return
         try {
             if (reliable) client.sendTCP(packet) else client.sendUDP(packet)
@@ -119,7 +119,7 @@ class BotConnection(private val identity: BotIdentity, private val ip: String, p
     }
 
     /** Main thread only. */
-    fun close(reason: String = "removed") {
+    override fun close(reason: String) {
         if (state == State.CLOSED) return
         state = State.CLOSED
         Threads.daemon { try { client.close() } catch (_: Exception) {} }

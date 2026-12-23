@@ -9,6 +9,7 @@ import arc.scene.ui.TextButton.*;
 import arc.scene.ui.layout.*;
 import arc.struct.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.*;
 import mindustry.ctype.*;
 import mindustry.gen.*;
@@ -213,7 +214,7 @@ public class MapContentView implements AssetView{
                 c.label(() -> "@content." + selected[0].name());
             }).height(50f).pad(4f).marginLeft(5f).marginRight(5f).width(160f);
 
-            t.image(Tex.whiteui, Pal.accent).size(4f, 50f).pad(4f);
+            t.image(Tex.whiteui, ClientTheme.rule()).size(4f, 50f).pad(4f);
 
             for(ContentType type : ContentAsset.loadableContent){
                 t.button(contentIcons.get(type), Styles.grayTogglei, iconMed, () -> selected[0] = type).checked(b -> selected[0] == type).size(50f).pad(4f).tooltip("@content." + type.name());

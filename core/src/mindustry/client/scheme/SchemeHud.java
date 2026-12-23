@@ -1,8 +1,6 @@
 package mindustry.client.scheme;
 
-import arc.*;
 import arc.func.*;
-import arc.graphics.*;
 import arc.math.geom.*;
 import arc.scene.*;
 import arc.scene.style.*;
@@ -14,10 +12,9 @@ import arc.util.*;
 import mindustry.client.scheme.tools.*;
 import mindustry.client.scheme.tools.BuildingTools.*;
 import mindustry.client.scheme.ui.*;
-import mindustry.game.EventType.*;
+import mindustry.client.ui.*;
 import mindustry.gen.*;
 import mindustry.graphics.*;
-import mindustry.type.*;
 import mindustry.ui.*;
 
 import static arc.Core.*;
@@ -81,12 +78,13 @@ public class SchemeHud {
     }
 
     private static boolean shown(){
-        return ui.hudfrag.shown && !ui.minimapfrag.shown() && settings.getBool("schemetools", true);
+        return ui.hudfrag.shown && !ui.minimapfrag.shown() && settings.getBool("schemetools");
     }
 
     // ---------------------------------------------------------------- building
 
     public static void build(Group parent){
+        if(ClientTheme.hud() && ClientTheme.hudNarrow()) building.set(false); // Would cover the panels on the left
         buildingTools(parent);
         adminButtons(parent);
     }
@@ -102,7 +100,7 @@ public class SchemeHud {
             size.setAlignment(Align.center);
             size.changed(() -> build.resize(size.getText()));
 
-            cont.table(Tex.buttonEdge2, pad -> {
+            cont.table(ClientTheme.hud() ? ClientTheme.hudPanel : Tex.buttonEdge2, pad -> {
                 Runnable fill = () -> fillBuilding(pad);
                 building.onFlip = fill;
                 fill.run();
@@ -110,7 +108,8 @@ public class SchemeHud {
                 buildingOpen = building.fliped;
                 // sit flush against the left edge of the block menu, bottom aligned with it
                 Vec2 pos = stagePos(frame("inputTable"));
-                float right = pos == null ? 0f : pos.x - scene.getWidth();
+                float gap = ClientTheme.hud() ? Scl.scl(ClientTheme.hudGap) : 0f;
+                float right = pos == null ? 0f : pos.x - scene.getWidth() - gap;
                 float bottom = pos == null ? 0f : pos.y;
                 pad.setTranslation(right, bottom);
             });
@@ -119,6 +118,10 @@ public class SchemeHud {
 
     private static void fillBuilding(Table pad){
         pad.clearChildren();
+        if(ClientTheme.hud()){
+            fillBuildingGrid(pad);
+            return;
+        }
         if(building.fliped){
             partitionbt(pad, mode -> {
                 mode.button(Icon.cancel, style, () -> {
@@ -158,31 +161,88 @@ public class SchemeHud {
         pad.pack();
     }
 
-    private static void fillAdmin(Table pad){
+    /** The tools as one grid. Collapsed, only the last row and the button to expand it are left. */
+    private static void fillBuildingGrid(Table pad){
+        pad.defaults().size(46f);
+        if(building.fliped){
+            pad.button(Icon.menu, style, tile::show).tooltip("@select.tile");
+            pad.button(Icon.redo, style, SchemeInput::flushLastRemoved).tooltip("@keycomb.return");
+            pad.add();
+            pad.button(Icon.cancel, style, () -> {
+                control.input.block = null;
+                build.plan.clear();
+            }).visible(build::isPlacing).tooltip("@cancel");
+            pad.add(building).tooltip("@keycomb.toggle_bt").row();
+
+            pad.button(Icon.down, style, () -> build.resize(-1));
+            pad.add(size).colspan(3).width(46f * 3f);
+            pad.button(Icon.up, style, () -> build.resize(1)).row();
+
+            modeTab(pad, Icon.pick, Mode.pick);
+            modeTab(pad, Icon.pencil, Mode.brush);
+            modeTab(pad, Icon.editor, Mode.edit);
+            modeTab(pad, Icon.fill, Mode.fill);
+            modeTab(pad, Icon.grid, Mode.square);
+            pad.row();
+            modeTab(pad, Icon.commandRally, Mode.circle);
+        }
+        modeTab(pad, Icon.upload, Mode.drop);
+        modeTab(pad, Icon.link, Mode.replace);
+        modeTab(pad, Icon.hammer, Mode.remove);
+        modeTab(pad, Icon.power, Mode.connect);
+        if(!building.fliped) pad.add(building).tooltip("@keycomb.toggle_bt");
+        pad.pack();
+    }
+
+    private static void modeTab(Table table, Drawable icon, Mode mode){
+        table.button(icon, ClientTheme.hudTab, () -> build.setMode(mode)).checked(t -> build.mode == mode).tooltip("@tooltip." + mode);
+    }
+
+    private static void fillAdmin(Table pad) {
         pad.clearChildren();
+        int[] count = {0};
+
         partitionmb(pad, mode -> {
             mode.add(admin).tooltip("@scheme.tools");
-            setAction(mode, "blasted", "keycomb.despawn", () -> { if(!admins.isRestricted(DisabledTools.DESPAWN)) admins.despawn(); });
-            setAction(mode, "overdrive", "keycomb.teleport", () -> { if(!admins.isRestricted(DisabledTools.TELEPORT)) admins.teleport(true); });
-            setAction(mode, Icon.fileText, "keybind.scheme_rule_setter.name", () -> { if(!admins.isRestricted(DisabledTools.RULESETTER) && !admins.unusable()) rulesetter.show(); });
+            Runnable next = () -> {
+                if (++count[0] % (ClientTheme.hud() ? 8 : 6) == 0) mode.row(); // The button to expand it comes on top
+            };
+            setAction(mode, "blasted", "keycomb.despawn",
+                    () -> { if (!admins.isRestricted(DisabledTools.DESPAWN)) admins.despawn(); });
+            next.run();
+            setAction(mode, "overdrive", "keycomb.teleport",
+                    () -> { if (!admins.isRestricted(DisabledTools.TELEPORT)) admins.teleport(true); });
+            next.run();
+            setAction(mode, Icon.fileText, "keybind.scheme_rule_setter.name",
+                    () -> { if (!admins.isRestricted(DisabledTools.RULESETTER) && !admins.unusable()) rulesetter.show(); });
+            next.run();
             setAction(mode, Icon.admin, "keybind.adminscfg.name", adminscfg::show);
-        });
-        if(admin.fliped){
-            pad.row();
-            partitionmb(pad, mode -> {
-                setAction(mode, Icon.effect, "keybind.place_core.name", () -> { if(!admins.isRestricted(DisabledTools.CORE)) admins.placeCore(); });
-                setAction(mode, "boss", "keybind.manage_team.name", () -> { if(!admins.isRestricted(DisabledTools.TEAM)) admins.manageTeam(); });
+            next.run();
+
+            if (admin.fliped) {
+                setAction(mode, Icon.effect, "keybind.place_core.name",
+                        () -> { if (!admins.isRestricted(DisabledTools.CORE)) admins.placeCore(); });
+                next.run();
+                setAction(mode, "boss", "keybind.manage_team.name",
+                        () -> { if (!admins.isRestricted(DisabledTools.TEAM)) admins.manageTeam(); });
+                next.run();
                 setAction(mode, Icon.logic, "keybind.toggle_ai.name", ai::select);
+                next.run();
                 setAction(mode, Icon.image, "keybind.rendercfg.name", rendercfg::show);
-            });
-            pad.row();
-            partitionmb(pad, mode -> {
-                setAction(mode, Icon.units, "keybind.manage_unit.name", () -> { if(!admins.isRestricted(DisabledTools.SPAWN)) admins.manageUnit(); });
-                setAction(mode, Icon.add, "keycomb.spawn_unit", () -> { if(!admins.isRestricted(DisabledTools.SPAWN)) admins.spawnUnits(); });
-                setAction(mode, "corroded", "keybind.manage_effect.name", () -> { if(!admins.isRestricted(DisabledTools.EFFECT)) admins.manageEffect(); });
-                setAction(mode, Icon.production, "keybind.manage_item.name", () -> { if(!admins.isRestricted(DisabledTools.ITEM)) admins.manageItem(); });
-            });
-        }
+                next.run();
+                setAction(mode, Icon.units, "keybind.manage_unit.name",
+                        () -> { if (!admins.isRestricted(DisabledTools.SPAWN)) admins.manageUnit(); });
+                next.run();
+                setAction(mode, Icon.add, "keycomb.spawn_unit",
+                        () -> { if (!admins.isRestricted(DisabledTools.SPAWN)) admins.spawnUnits(); });
+                next.run();
+                setAction(mode, "corroded", "keybind.manage_effect.name",
+                        () -> { if (!admins.isRestricted(DisabledTools.EFFECT)) admins.manageEffect(); });
+                next.run();
+                setAction(mode, Icon.production, "keybind.manage_item.name",
+                        () -> { if (!admins.isRestricted(DisabledTools.ITEM)) admins.manageItem(); });
+            }
+        });
         pad.pack();
     }
 
@@ -192,14 +252,15 @@ public class SchemeHud {
             cont.top().left();
             cont.visible(() -> shown() && state.isGame());
 
-            cont.table(Tex.buttonEdge4, pad -> {
+            cont.table(ClientTheme.hud() ? ClientTheme.hudPanel : Tex.buttonEdge4, pad -> {
                 admin.onFlip = () -> fillAdmin(pad);
                 fillAdmin(pad);
-            }).margin(0f).update(pad -> {
+            }).margin(ClientTheme.hud() ? 6f : 0f).update(pad -> {
                 // directly below the wave/status block (or the editor block), whichever is showing
                 Vec2 pos = stagePos(frame(state.rules.editor ? "editor" : "statustable"));
                 float below = pos == null ? 0f : pos.y - scene.getHeight();
-                pad.setTranslation(0f, below);
+                boolean panel = ClientTheme.hud();
+                pad.setTranslation(panel ? Scl.scl(ClientTheme.hudInset) : 0f, below - (panel ? Scl.scl(ClientTheme.hudGap) : 0f));
             });
         });
     }
@@ -216,7 +277,7 @@ public class SchemeHud {
 
     private static Cell<Table> partitionmb(Table table, Cons<Table> cons){
         return table.table(cont -> {
-            cont.defaults().size(52f).left();
+            cont.defaults().size(ClientTheme.hud() ? 42f : 52f).left();
             cons.get(cont);
         }).left();
     }
@@ -229,9 +290,4 @@ public class SchemeHud {
         Drawable drawable = icon instanceof String name ? atlas.drawable("status-" + name) : (Drawable)icon;
         table.button(drawable, style, 32f, listener).tooltip(bundle.get(tooltipKey));
     }
-
-
-
-
-
 }

@@ -3,6 +3,7 @@ package mindustry.ui.dialogs;
 import arc.*;
 import arc.graphics.*;
 import arc.scene.ui.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.gen.*;
 import mindustry.graphics.*;
 
@@ -32,7 +33,7 @@ public class DiscordDialog extends Dialog{
                 i.image(Icon.discord);
             }).size(h).left();
 
-            t.add("@discord").color(Pal.accent).growX().padLeft(10f);
+            t.add("@discord").color(ClientTheme.heading()).growX().padLeft(10f);
         }).size(520f, h).pad(10f);
 
         buttons.defaults().size(170f, 50);

@@ -21,6 +21,7 @@ import mindustry.client.*;
 import mindustry.client.communication.*;
 import mindustry.client.navigation.*;
 import mindustry.client.ui.*;
+import mindustry.client.utils.*;
 import mindustry.ctype.*;
 import mindustry.game.*;
 import mindustry.gen.*;
@@ -576,7 +577,7 @@ public class SchematicsDialog extends BaseDialog{
                         var all = content.getBy(ctype).<UnlockableContent>as().select(u -> !u.isHidden() && u.unlockedNow() && u.hasEmoji());
 
                         t.row();
-                        if(all.count(u -> !tags.contains(u.emoji())) > 0) t.image().colspan(cols).growX().width(Float.NEGATIVE_INFINITY).height(3f).color(Pal.accent);
+                        if(all.count(u -> !tags.contains(u.emoji())) > 0) t.image().colspan(cols).growX().width(Float.NEGATIVE_INFINITY).height(3f).color(ClientTheme.rule());
                         t.row();
 
                         i = 0;
@@ -984,6 +985,7 @@ public class SchematicsDialog extends BaseDialog{
                     }
                 }).row();
             }
+            SchematicCheck.build(inner, schem); // Client related
 
             if(!schem.description().isEmpty()){
                 inner.add("[lightgray]" + schem.description()).wrap().padTop(20).growX().maxWidth(500).padLeft(8).padRight(8).row();

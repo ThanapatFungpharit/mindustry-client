@@ -8,6 +8,7 @@ import arc.scene.ui.*;
 import arc.scene.ui.layout.*;
 import arc.struct.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.ctype.*;
 import mindustry.gen.*;
 import mindustry.graphics.*;
@@ -72,13 +73,13 @@ public class MapAssetsDialog extends BaseDialog{
 
         types.button(Icon.menu, Styles.graySquarei, this::showEditMenu);
 
-        types.image(Tex.whiteui, Pal.accent).size(4f, 50f);
+        types.image(Tex.whiteui, ClientTheme.rule()).size(4f, 50f);
 
         for(DataAssetType type : DataAssetType.all){
             types.button(typeIcons[type.ordinal()], Styles.grayTogglei, () -> changeType(type))
             .checked(b -> currentType == type).tooltip(type.localized());
         }
-        types.image(Tex.whiteui, Pal.accent).size(4f, 50f);
+        types.image(Tex.whiteui, ClientTheme.rule()).size(4f, 50f);
 
         types.table(Styles.grayPanel, t -> {
             t.margin(8f);

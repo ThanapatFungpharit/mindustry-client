@@ -8,6 +8,7 @@ import mindustry.ui.dialogs.BaseDialog;
 import mindustry.client.scheme.ServerIntegration;
 import mindustry.client.scheme.tools.admins.*;
 import mindustry.client.scheme.ui.TextSlider;
+import mindustry.client.utils.Server;
 
 import static arc.Core.*;
 import static mindustry.Vars.*;
@@ -15,10 +16,10 @@ import static mindustry.client.scheme.SchemeVars.*;
 
 public class AdminsConfigDialog extends BaseDialog {
 
-    public static boolean enabled = settings.getBool("adminsenabled", false);
-    public static boolean always = settings.getBool("adminsalways", false);
-    public static boolean strict = settings.getBool("adminsstrict", false);
-    public int way = settings.getInt("adminsway", 0);
+    public static boolean enabled = settings.getBool("adminsenabled");
+    public static boolean always = settings.getBool("adminsalways");
+    public static boolean strict = settings.getBool("adminsstrict");
+    public int way = settings.getInt("adminsway");
 
     public AdminsConfigDialog() {
         super("@admins.name");
@@ -70,7 +71,7 @@ public class AdminsConfigDialog extends BaseDialog {
 
     /** Made static so that it can be accessed before the dialog is created. */
     public static AdminsTools getTools() {
-        int way = settings.getInt("adminsway", 0);
+        int way = settings.getInt("adminsway");
         if (way == 3) return detectTools();
         return AdminsTools.implementations[way];
     }
@@ -89,7 +90,7 @@ public class AdminsConfigDialog extends BaseDialog {
         }
 
         // server name depends
-        if (serverUtils.serverNameEqual("Mindurka")) return new Mindurka();
+        if (Server.darkdustry.b()) return new Mindurka();
 
         return new Internal();
     }

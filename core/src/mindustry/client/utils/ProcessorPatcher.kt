@@ -6,6 +6,7 @@ import mindustry.Vars.*
 import mindustry.client.*
 import mindustry.client.antigrief.*
 import mindustry.client.navigation.*
+import mindustry.client.ui.*
 import mindustry.gen.*
 import mindustry.world.blocks.logic.LogicBlock.*
 
@@ -127,7 +128,7 @@ object ProcessorPatcher {
                     if (inProgress) player.sendMessage(Core.bundle.format("client.command.fixcode.inprogress", ClientVars.configs.size, countProcessors(builds)))
                     else player.sendMessage(Core.bundle.format("client.command.fixcode.success", n, builds.size))
                 } else if (locations) {
-                    ui.chatfrag.addMsg(Core.bundle.format("client.command.fixcode.locations", n, locMsg.toString())).findCoords()
+                    Notify.chat(Core.bundle.format("client.command.fixcode.locations", n, locMsg.toString()))
                 } else {
                     player.sendMessage(Core.bundle.format("client.command.fixcode.help", countProcessors(builds), builds.size))
                 }

@@ -4,6 +4,7 @@ import arc.math.geom.*
 import arc.struct.*
 import mindustry.Vars.*
 import mindustry.client.navigation.*
+import mindustry.client.utils.*
 import mindustry.game.*
 import mindustry.gen.*
 import mindustry.type.*
@@ -36,13 +37,11 @@ object BotThreats {
         val out = Seq<Circle>()
         val pad = type.hitSize / 2f + MARGIN
 
-        for (data in state.teams.present) {
-            if (data.team === player.team() || data.team === Team.derelict) continue
+        eachEnemyTeam(player.team()) { data ->
             tmpBuilds.clear()
             data.turretTree?.getObjects(tmpBuilds)
             for (b in tmpBuilds) {
-                if (b !is BaseTurretBuild || !b.canShoot()) continue
-                if (if (air) b.targetAir() else b.targetGround()) out.add(Circle(b.x, b.y, b.range() + pad))
+                if (b is BaseTurretBuild && b.canHit(air)) out.add(Circle(b.x, b.y, b.range() + pad))
             }
             for (u in data.units) {
                 if (u.dead || !u.canShoot() || TurretPathfindingEntity.ignoreDamageSource(type, u)) continue

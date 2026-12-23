@@ -8,8 +8,6 @@ import mindustry.client.navigation.waypoints.*
 import mindustry.game.EventType.*
 import mindustry.gen.Unit
 import mindustry.type.*
-import java.util.concurrent.*
-import java.util.concurrent.atomic.*
 import kotlin.math.*
 
 object Navigation {
@@ -20,11 +18,8 @@ object Navigation {
     @JvmField var recordedPath: WaypointPath<Waypoint>? = null
 
     private val ents = ObjectSet<TurretPathfindingEntity>()
-    private var obstacleTree = EntityTree(Rect(0f, 0f, 0f, 0f))
-    private var allyTree = EntityTree(Rect(0f, 0f, 0f, 0f))
-    private var tmpTree = EntityTree(Rect(0f, 0f, 0f, 0f))
-    private var obstacles = Seq<TurretPathfindingEntity>()
-    private var allies = Seq<TurretPathfindingEntity>()
+    private val enemyThreats = ThreatIndex(ents) { it.entity.team() !== Vars.player.team() }
+    private val allyThreats = ThreatIndex(ents) { it.entity.team() === Vars.player.team() }
     lateinit var navigator: Navigator
     // Used to setup unit pathfinding ents
     private val weaponSet: IntSet = IntSet(4)
@@ -32,9 +27,8 @@ object Navigation {
 
     init {
         Events.on(WorldLoadEvent::class.java) {
-            obstacleTree = EntityTree(Vars.world.getQuadBounds(Rect()))
-            allyTree = EntityTree(Vars.world.getQuadBounds(Rect()))
-            tmpTree = EntityTree(Vars.world.getQuadBounds(Rect()))
+            enemyThreats.resize()
+            allyThreats.resize()
             ents.shrink(51)
         }
     }
@@ -74,107 +68,18 @@ object Navigation {
         Path.repeat = repeat
     }
 
-    private var job = CompletableFuture.completedFuture<Seq<TurretPathfindingEntity>>(null)
-    private var allyJob = CompletableFuture.completedFuture<Seq<TurretPathfindingEntity>>(null)
-    private var updatingEnts = AtomicInteger(0)
-    private var updatingAllyEnts = AtomicInteger(0)
-    private var lastEntFrame = 0L
-    private var lastAllyEntFrame = 0L
-
-    /** Client thread only */
-    private fun updateEnts(force: Boolean = false): Seq<TurretPathfindingEntity> {
-        if ((force || updatingEnts.get() <= 0) && Core.graphics.frameId > lastEntFrame) { // Update once per frame
-            lastEntFrame = Core.graphics.frameId
-            val tree = tmpTree
-            obstacles = Seq()
-            tree.use {
-                clear()
-                for (ent in ents) {
-                    if (ent.entity.team() !== Vars.player.team()) {
-                        insert(ent)
-                        obstacles.add(ent)
-                    }
-                }
-            }
-            tmpTree = obstacleTree
-            obstacleTree = tree
-        }
-        return obstacles
-    }
-
-    /** Client thread only */
-    private fun updateAllyEnts(force: Boolean = false): Seq<TurretPathfindingEntity> {
-        if ((force || updatingAllyEnts.get() <= 0) && Core.graphics.frameId > lastAllyEntFrame) { // Update once per frame
-            lastAllyEntFrame = Core.graphics.frameId
-            val tree = tmpTree
-            allies = Seq()
-            tree.use {
-                clear()
-                for (ent in ents) {
-                    if (ent.entity.team() === Vars.player.team()) {
-                        insert(ent)
-                        allies.add(ent)
-                    }
-                }
-            }
-            tmpTree = allyTree
-            allyTree = tree
-        }
-        return allies
-    }
-
-    @JvmStatic
-    /** Thread safe */
-    fun getEnts(): Seq<TurretPathfindingEntity> {
-        if (Thread.currentThread().name == "main") {
-            if (updatingEnts.get() <= 0) clientThread.submit(::updateEnts).get()
-            updatingEnts.set(2)
-        } else updateEnts()
-        return obstacles
-    }
-
-    /** Thread safe */
-    @JvmStatic
-    fun getTree(): EntityTree {
-        if (Thread.currentThread().name == "main") {
-            if (updatingEnts.get() <= 0) clientThread.submit(::updateEnts).get()
-            updatingEnts.set(2)
-        } else updateEnts()
-        return obstacleTree
-    }
-
-    @JvmStatic
-    /** Thread safe */
-    fun getAllyEnts(): Seq<TurretPathfindingEntity> {
-        if (Thread.currentThread().name == "main") {
-            if (updatingAllyEnts.get() <= 0) clientThread.submit(::updateAllyEnts).get()
-            updatingAllyEnts.set(2)
-        } else updateAllyEnts()
-        return allies
-    }
-
-    /** Thread safe */
-    @JvmStatic
-    fun getAllyTree(): EntityTree {
-        if (Thread.currentThread().name == "main") {
-            if (updatingAllyEnts.get() <= 0) clientThread.submit(::updateAllyEnts).get()
-            updatingAllyEnts.set(2)
-        } else updateAllyEnts()
-        return allyTree
-    }
+    /** Enemies that can hurt us. Thread safe */
+    @JvmStatic fun getEnts() = enemyThreats.all()
+    /** Same as [getEnts], to search by area. Thread safe */
+    @JvmStatic fun getTree() = enemyThreats.tree()
+    /** Our team's turrets and units. Thread safe */
+    @JvmStatic fun getAllyEnts() = allyThreats.all()
+    /** Same as [getAllyEnts], to search by area. Thread safe */
+    @JvmStatic fun getAllyTree() = allyThreats.tree()
 
     fun update() {
-        if (job.isDone && updatingEnts.get() > 0) {
-            if (updatingEnts.get() == 1) obstacles.set(job.get())
-            job = clientThread.submit { updateEnts(true) }
-            updatingEnts.decrementAndGet()
-        }
-
-        if (allyJob.isDone && updatingAllyEnts.get() > 0) {
-            if (updatingAllyEnts.get() == 1) allies.set(allyJob.get())
-            allyJob = clientThread.submit { updateAllyEnts(true) }
-            updatingAllyEnts.decrementAndGet()
-        }
+        enemyThreats.update()
+        allyThreats.update()
 
         if (!isPaused && !Vars.state.isPaused) {
             currentlyFollowing?.run {

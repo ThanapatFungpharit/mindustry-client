@@ -8,6 +8,7 @@ import arc.scene.actions.*;
 import arc.scene.ui.*;
 import arc.scene.ui.layout.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.*;
 import mindustry.core.GameState.*;
 import mindustry.game.*;
@@ -59,9 +60,9 @@ public class GameOverDialog extends BaseDialog{
 
         cont.table(t -> {
             if(state.rules.pvp && winner != null){
-                t.add(Core.bundle.format("gameover.pvp", winner.coloredName())).center().pad(6);
+                t.add(Core.bundle.format("gameover.pvp", winner.coloredName())).center().pad(6).with(ClientTheme::makeTitle); // Client related
             }else{
-                t.add(state.isCampaign() ? Core.bundle.format("sector.lost", state.getSector().name()) : "@gameover").center().pad(6);
+                t.add(state.isCampaign() ? Core.bundle.format("sector.lost", state.getSector().name()) : "@gameover").center().pad(6).with(ClientTheme::makeTitle); // Client related
             }
             t.row();
 

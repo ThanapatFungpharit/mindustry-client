@@ -199,9 +199,7 @@ public class AssetsProcess extends BaseProcessor{
             id ++;
         }
 
-        if(genid){
-            type.addStaticBlock(staticb.build());
-        }
+        type.addStaticBlock(staticb.build());
 
         if(classname.equals("Sounds")){
             type.addField(FieldSpec.builder(ClassName.bestGuess(rtype), "none", Modifier.STATIC, Modifier.PUBLIC).initializer("new " + rtype + "()")

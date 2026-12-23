@@ -26,6 +26,9 @@ import mindustry.type.*;
 import mindustry.world.*;
 import mindustry.world.blocks.payloads.*;
 import mindustry.world.blocks.storage.*;
+import mindustry.world.blocks.storage.CoreBlock.*;
+import mindustry.world.blocks.storage.StorageBlock.*;
+import mindustry.world.modules.*;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.*;
 import org.junit.jupiter.params.provider.*;
@@ -353,6 +356,192 @@ public class ApplicationTests{
         assertEquals(world.width(), map.width);
         assertEquals(world.height(), map.height);
         assertTrue(state.teams.playerCores().size > 0);
+    }
+
+    /** Client related: the incrementally maintained spatial trees must match brute force, without falling back to rebuilds. */
+    @Test
+    void incrementalSpatialTrees(){
+        Log.info("incrementalSpatialTrees: shuffleResults=@", mindustry.entities.IncrementalQuadTree.shuffleResults);
+        for(int round = 0; round < 2; round++){ //the second round reloads the world, which resizes the trees
+            world.loadMap(testMap);
+            state.set(State.playing);
+            state.rules.waves = false;
+
+            arc.math.Rand rand = new arc.math.Rand(round);
+            Team[] teams = {Team.sharded, Team.crux, Team.malis};
+            UnitType[] types = {UnitTypes.dagger, UnitTypes.flare, UnitTypes.mace, UnitTypes.crawler};
+            float ww = world.unitWidth(), wh = world.unitHeight();
+
+            for(int i = 0; i < 300; i++){
+                types[i % types.length].spawn(teams[i % teams.length], rand.random(ww), rand.random(wh));
+            }
+
+            mindustry.entities.IncrementalQuadTree.fallbackRebuilds = 0;
+            Seq<Unit> removed = new Seq<>();
+
+            int maxBullets = 0, minUnits = Integer.MAX_VALUE;
+            for(int tick = 0; tick < 240; tick++){
+                //units kill each other quickly; keep the population up, which also spawns units mid-run
+                for(int i = Groups.unit.size(); i < 250; i++){
+                    types[i % types.length].spawn(teams[i % teams.length], rand.random(ww), rand.random(wh));
+                }
+
+                //fire some bullets every tick, so bullets are created, collide and expire throughout
+                for(int i = 0; i < 10 && Groups.unit.size() > 0; i++){
+                    Unit shooter = Groups.unit.index(rand.random(Groups.unit.size() - 1));
+                    UnitTypes.dagger.weapons.first().bullet.create(shooter, shooter.team, shooter.x, shooter.y, rand.random(360f));
+                }
+
+                //same order as Logic.update/updateEntities (Logic.update itself also runs client code that needs graphics)
+                asyncCore.begin();
+                Time.update();
+                state.teams.updateTeamStats();
+                Groups.updatePooling();
+                Groups.bullet.updatePhysics();
+                Groups.unit.updatePhysics();
+                Groups.all.update();
+                Groups.unit.update();
+                Groups.build.update();
+                Groups.bullet.update();
+                Groups.bullet.collide();
+                asyncCore.end();
+
+                checkSpatialTrees("round " + round + " tick " + tick);
+                maxBullets = Math.max(maxBullets, Groups.bullet.size());
+                minUnits = Math.min(minUnits, Groups.unit.size());
+
+                if(Groups.unit.size() == 0) continue;
+                Unit unit = Groups.unit.index(rand.random(Groups.unit.size() - 1));
+
+                switch(tick % 6){
+                    //teleport: must be visible to queries immediately, without a maintenance pass
+                    case 0 -> {
+                        unit.set(rand.random(ww), rand.random(wh));
+                        checkSpatialQueries(unit, "teleport tick " + tick);
+                    }
+                    //team change, picked up by the next tick's team stats
+                    case 1 -> unit.team(teams[rand.random(teams.length - 1)]);
+                    //remove after moving, without a maintenance pass in between
+                    case 2 -> {
+                        unit.x += 500f;
+                        unit.remove();
+                        assertFalse(((mindustry.entities.IncrementalQuadTree<Unit>)unit.team.data().tree()).contains(unit), "removed unit still in team tree");
+                        removed.add(unit);
+                    }
+                    //logic processor teleport (writes x/y directly, not through set())
+                    case 4 -> {
+                        unit.setProp(mindustry.logic.LAccess.x, World.conv(rand.random(ww)));
+                        unit.setProp(mindustry.logic.LAccess.y, World.conv(rand.random(wh)));
+                        checkSpatialQueries(unit, "setprop tick " + tick);
+                    }
+                    //large move(); for flying units this skips tile collision and writes x/y directly
+                    case 5 -> {
+                        Unit flyer = Groups.unit.find(u -> u.type.flying);
+                        if(flyer != null){
+                            flyer.move(rand.range(400f), rand.range(400f));
+                            checkSpatialQueries(flyer, "move tick " + tick);
+                        }
+                    }
+                    //payload style: re-add a previously removed unit somewhere else
+                    case 3 -> {
+                        if(removed.any()){
+                            Unit re = removed.pop();
+                            re.set(rand.random(ww), rand.random(wh));
+                            re.add();
+                            checkSpatialQueries(re, "re-add tick " + tick);
+                        }
+                    }
+                }
+            }
+
+            assertTrue(maxBullets > 100 && minUnits > 50, "test should keep many entities alive: " + maxBullets + " bullets, " + minUnits + " units");
+            assertEquals(0, mindustry.entities.IncrementalQuadTree.fallbackRebuilds, "incremental maintenance fell back to rebuilding");
+        }
+    }
+
+    /**
+     * Client related: which of two overlapping enemies a non-piercing bullet hits depends on query order, which differs from
+     * vanilla. Under any order, it must hit exactly one of them, exactly once.
+     */
+    @Test
+    void bulletHitsExactlyOneOverlappingTarget(){
+        boolean shuffle = mindustry.entities.IncrementalQuadTree.shuffleResults;
+        mindustry.entities.IncrementalQuadTree.shuffleResults = true;
+        try{
+            world.loadMap(testMap);
+            state.set(State.playing);
+            state.rules.waves = false;
+
+            var bulletType = UnitTypes.dagger.weapons.first().bullet;
+            assertEquals(1, bulletType.pierceCap <= 0 && !bulletType.pierce ? 1 : 0, "test needs a non-piercing bullet");
+
+            boolean[] hitEach = new boolean[2];
+            float x = world.unitWidth() / 2f, y = world.unitHeight() / 2f;
+            for(int trial = 0; trial < 40; trial++){
+                Unit a = UnitTypes.mace.spawn(Team.crux, x, y), b = UnitTypes.mace.spawn(Team.crux, x + 1f, y);
+                Unit shooter = UnitTypes.dagger.spawn(Team.sharded, x - 200f, y);
+                float ha = a.health, hb = b.health;
+
+                Bullet bullet = bulletType.create(shooter, Team.sharded, x - 2f, y, 0f);
+
+                for(int tick = 0; tick < 3 && bullet.isAdded(); tick++){
+                    Time.update();
+                    state.teams.updateTeamStats();
+                    Groups.bullet.updatePhysics();
+                    Groups.unit.updatePhysics();
+                    Groups.bullet.update();
+                    Groups.bullet.collide();
+                }
+
+                boolean damagedA = a.health < ha, damagedB = b.health < hb;
+                assertFalse(bullet.isAdded(), "bullet should have hit something");
+                assertTrue(damagedA ^ damagedB, "non-piercing bullet must hit exactly one target, hit a: " + damagedA + ", b: " + damagedB);
+                if(damagedA) hitEach[0] = true;
+                if(damagedB) hitEach[1] = true;
+
+                a.remove();
+                b.remove();
+                shooter.remove();
+                Groups.updatePooling();
+            }
+            //with shuffled results, both must get picked sometimes; this shows the choice really is order dependent
+            assertTrue(hitEach[0] && hitEach[1], "shuffling should let either target be hit");
+        }finally{
+            mindustry.entities.IncrementalQuadTree.shuffleResults = shuffle;
+        }
+    }
+
+    void checkSpatialTrees(String where){
+        assertNull(((mindustry.entities.IncrementalQuadTree<?>)Groups.unit.tree()).validate(), where + ": unit tree");
+        assertNull(((mindustry.entities.IncrementalQuadTree<?>)Groups.bullet.tree()).validate(), where + ": bullet tree");
+        for(Team team : Team.all){
+            var tree = team.data().unitTree;
+            if(tree != null) assertNull(tree.validate(), where + ": team tree " + team);
+        }
+    }
+
+    void checkSpatialQueries(Unit around, String where){
+        float x = around.x - 120f, y = around.y - 120f, size = 240f;
+        Rect hb = new Rect();
+
+        ObjectSet<Unit> expectedAll = new ObjectSet<>(), expectedTeam = new ObjectSet<>(), gotAll = new ObjectSet<>(), gotTeam = new ObjectSet<>();
+        for(Unit u : Groups.unit){
+            u.hitbox(hb);
+            if(hb.overlaps(x, y, size, size)){
+                expectedAll.add(u);
+                if(u.team == around.team && u.type != null) expectedTeam.add(u);
+            }
+        }
+
+        Groups.unit.intersect(x, y, size, size, (arc.func.Cons<Unit>)gotAll::add);
+        around.team.data().tree().intersect(x, y, size, size, (arc.func.Cons<Unit>)gotTeam::add);
+
+        assertTrue(expectedAll.contains(around), where);
+        assertEquals(expectedAll, gotAll, where + ": unit group query");
+        //team trees are only maintained for units counted in team stats, so a unit added this tick may be missing; others must match
+        gotTeam.add(around);
+        expectedTeam.add(around);
+        assertEquals(expectedTeam, gotTeam, where + ": team tree query");
     }
 
     void updateBlocks(int times){
@@ -1001,4 +1190,231 @@ public class ApplicationTests{
         tile.build.handleStack(item, 1, unit);
         assertEquals(capacity, tile.build.items.get(item));
     }
+
+    //region core item networks (#12776): items must never be duplicated or lost when storage or cores join or leave a network
+
+    void createCoreMap(){
+        world.resize(40, 40);
+        world.beginMapLoad();
+        world.tiles.fill();
+        world.endMapLoad();
+        state.set(State.playing);
+    }
+
+    CoreBuild placeCore(int x, int y, Team team){
+        world.tile(x, y).setBlock(Blocks.coreShard, team);
+        return (CoreBuild)world.tile(x, y).build;
+    }
+
+    Building placeVault(int x, int y, Team team){
+        world.tile(x, y).setBlock(Blocks.vault, team);
+        return world.tile(x, y).build;
+    }
+
+    /** @return the amount of an item across all distinct item modules of a team's cores and storage. */
+    int itemTotal(Team team, Item item){
+        Seq<ItemModule> seen = new Seq<>();
+        int total = 0;
+        for(Tile tile : world.tiles){
+            Building build = tile.build;
+            if(build != null && tile.isCenter() && build.team == team && build.items != null && (build.block instanceof StorageBlock) && !seen.contains(build.items, true)){
+                seen.add(build.items);
+                total += build.items.get(item);
+            }
+        }
+        return total;
+    }
+
+    @Test
+    void coreRemovedSingleSplitsIntoStorage(){
+        createCoreMap();
+        CoreBuild core = placeCore(10, 10, Team.sharded);
+        Building left = placeVault(7, 10, Team.sharded), right = placeVault(13, 10, Team.sharded);
+        core.items.add(Items.copper, 1000);
+
+        world.tile(10, 10).remove();
+
+        assertNull(((StorageBuild)left).linkedCore);
+        assertNotSame(left.items, right.items);
+        assertEquals(500, left.items.get(Items.copper));
+        assertEquals(500, right.items.get(Items.copper));
+    }
+
+    @Test
+    void coreRemovedWithOtherCoreNoDupe(){
+        createCoreMap();
+        CoreBuild core = placeCore(10, 10, Team.sharded), other = placeCore(30, 30, Team.sharded);
+        Building left = placeVault(7, 10, Team.sharded), right = placeVault(13, 10, Team.sharded);
+        core.items.add(Items.copper, 1000);
+        assertSame(core.items, other.items);
+
+        world.tile(10, 10).remove();
+
+        assertNotSame(other.items, left.items);
+        assertNotSame(other.items, right.items);
+        assertTrue(left.items.get(Items.copper) > 0);
+        assertEquals(1000, itemTotal(Team.sharded, Items.copper));
+    }
+
+    @Test
+    void coreRemovedStorageRelinkedToOtherCore(){
+        createCoreMap();
+        CoreBuild a = placeCore(10, 10, Team.sharded), b = placeCore(16, 10, Team.sharded);
+        StorageBuild vault = (StorageBuild)placeVault(13, 10, Team.sharded);
+        a.items.add(Items.copper, 1000);
+
+        Building linked = vault.linkedCore;
+        assertNotNull(linked);
+        CoreBuild remaining = linked == a ? b : a;
+
+        linked.tile.remove();
+
+        assertSame(remaining, vault.linkedCore);
+        assertSame(remaining.items, vault.items);
+        assertEquals(1000, itemTotal(Team.sharded, Items.copper));
+    }
+
+    @Test
+    void coreRebuiltNextToDetachedStorage(){
+        createCoreMap();
+        placeCore(10, 10, Team.sharded).items.add(Items.copper, 1000);
+        Building vault = placeVault(13, 10, Team.sharded);
+
+        world.tile(10, 10).remove();
+        assertEquals(1000, vault.items.get(Items.copper));
+
+        CoreBuild rebuilt = placeCore(10, 10, Team.sharded);
+        assertSame(rebuilt.items, vault.items);
+        assertEquals(1000, itemTotal(Team.sharded, Items.copper));
+    }
+
+    @Test
+    void coreRebuiltNextToDetachedStorageWithOtherCore(){
+        createCoreMap();
+        CoreBuild core = placeCore(10, 10, Team.sharded);
+        placeCore(30, 30, Team.sharded);
+        placeVault(13, 10, Team.sharded);
+        core.items.add(Items.copper, 3000);
+
+        world.tile(10, 10).remove();
+        assertEquals(3000, itemTotal(Team.sharded, Items.copper));
+
+        placeCore(10, 10, Team.sharded);
+        assertEquals(3000, itemTotal(Team.sharded, Items.copper));
+    }
+
+    @Test
+    void storageWithItemsJoiningNetwork(){
+        createCoreMap();
+        Building vault = placeVault(13, 10, Team.sharded);
+        vault.items.add(Items.copper, 300);
+        CoreBuild core = placeCore(10, 10, Team.sharded);
+        core.items.add(Items.lead, 100);
+
+        //placing storage does not change items already in the network
+        placeVault(7, 10, Team.sharded);
+
+        assertSame(core.items, vault.items);
+        assertEquals(300, itemTotal(Team.sharded, Items.copper));
+        assertEquals(100, itemTotal(Team.sharded, Items.lead));
+    }
+
+    @Test
+    void coreChangeTeamSingleNoDupe(){
+        createCoreMap();
+        CoreBuild core = placeCore(10, 10, Team.sharded);
+        StorageBuild vault = (StorageBuild)placeVault(13, 10, Team.sharded);
+        core.items.add(Items.copper, 1000);
+
+        core.changeTeam(Team.crux);
+
+        assertNull(vault.linkedCore);
+        assertNotSame(core.items, vault.items);
+        assertEquals(1000, itemTotal(Team.sharded, Items.copper) + itemTotal(Team.crux, Items.copper));
+    }
+
+    @Test
+    void coreChangeTeamSharedDetachesItems(){
+        createCoreMap();
+        CoreBuild core = placeCore(10, 10, Team.sharded), other = placeCore(30, 30, Team.sharded);
+        placeVault(13, 10, Team.sharded);
+        core.items.add(Items.copper, 2000);
+
+        core.changeTeam(Team.crux);
+
+        assertNotSame(core.items, other.items);
+        assertEquals(2000, itemTotal(Team.sharded, Items.copper) + itemTotal(Team.crux, Items.copper));
+
+        //the captured core must not be able to use the old team's items
+        int before = other.items.get(Items.copper);
+        core.items.remove(Items.copper, core.items.get(Items.copper));
+        assertEquals(before, other.items.get(Items.copper));
+    }
+
+    @Test
+    void coreChangeTeamJoinsExistingNetwork(){
+        createCoreMap();
+        CoreBuild core = placeCore(10, 10, Team.sharded), enemy = placeCore(30, 30, Team.crux);
+        core.items.add(Items.copper, 1000);
+        enemy.items.add(Items.copper, 500);
+
+        core.changeTeam(Team.crux);
+
+        assertSame(enemy.items, core.items);
+        assertEquals(0, itemTotal(Team.sharded, Items.copper));
+        assertEquals(1500, itemTotal(Team.crux, Items.copper));
+    }
+
+    @Test
+    void coreSetTeamsNoDupe(){
+        createCoreMap();
+        CoreBuild core = placeCore(10, 10, Team.sharded), other = placeCore(30, 30, Team.sharded);
+        placeVault(13, 10, Team.sharded);
+        core.items.add(Items.copper, 2000);
+
+        Tile.setTeams(new int[]{core.tile.pos()}, Team.crux);
+
+        assertEquals(Team.crux, core.team);
+        assertNotSame(core.items, other.items);
+        assertEquals(2000, itemTotal(Team.sharded, Items.copper) + itemTotal(Team.crux, Items.copper));
+    }
+
+    @Test
+    void coreUpgradeWithStorage(){
+        createCoreMap();
+        state.rules.infiniteResources = true;
+        CoreBuild core = placeCore(10, 10, Team.sharded);
+        Building vault = placeVault(7, 10, Team.sharded);
+        core.items.add(Items.copper, 1000);
+
+        Tile tile = world.tile(10, 10);
+        Blocks.coreFoundation.beforePlaceBegan(tile, Blocks.coreShard);
+        Blocks.coreFoundation.placeBegan(tile, Blocks.coreShard, null);
+
+        assertEquals(Blocks.coreFoundation, tile.block());
+        assertSame(tile.build.items, vault.items);
+        assertEquals(1000, itemTotal(Team.sharded, Items.copper));
+    }
+
+    @Test
+    void coreStorageSaveLoadNoDupe(){
+        world.loadMap(testMap);
+        state.set(State.playing);
+        CoreBuild core = state.teams.playerCores().first();
+        core.items.clear();
+        core.items.add(Items.copper, 1000);
+        placeVault(core.tile.x + 3, core.tile.y, core.team);
+        placeVault(core.tile.x - 3, core.tile.y, core.team);
+        assertEquals(1000, itemTotal(core.team, Items.copper));
+
+        SaveIO.save(saveDirectory.child("cores.msav"));
+        resetWorld();
+        SaveIO.load(saveDirectory.child("cores.msav"));
+
+        CoreBuild loaded = state.teams.playerCores().first();
+        assertSame(loaded.items, world.build(loaded.tile.x + 3, loaded.tile.y).items);
+        assertEquals(1000, itemTotal(loaded.team, Items.copper));
+    }
+
+    //endregion
 }

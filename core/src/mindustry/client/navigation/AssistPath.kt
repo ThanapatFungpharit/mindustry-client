@@ -66,13 +66,13 @@ class AssistPath(val assisting: Player?, val type: Type = Type.Regular, var circ
         assisting?.unit() ?: return // We don't care if they are dead
 
         if (circling) {
-            theta += Time.delta / 60f * Core.settings.getFloat("circleassistspeed", 0f) * Mathf.PI2
+            theta += Time.delta / 60f * Core.settings.getFloat("circleassistspeed") * Mathf.PI2
             theta %= Mathf.PI2
         }
 
-        aStarTolerance = assisting.unit().hitSize * Core.settings.getFloat("assistdistance", 5f) + tilesize * 5
-        tolerance = if(circling) 0.1f else assisting.unit().hitSize * Core.settings.getFloat("assistdistance", 5f)
-        circleRadius = if(circling) assisting.unit().hitSize / 2 + 8 * Core.settings.getFloat("assistdistance", 5f) else 0f
+        aStarTolerance = assisting.unit().hitSize * Core.settings.getFloat("assistdistance") + tilesize * 5
+        tolerance = if(circling) 0.1f else assisting.unit().hitSize * Core.settings.getFloat("assistdistance")
+        circleRadius = if(circling) assisting.unit().hitSize / 2 + 8 * Core.settings.getFloat("assistdistance") else 0f
 
         handleInput()
 

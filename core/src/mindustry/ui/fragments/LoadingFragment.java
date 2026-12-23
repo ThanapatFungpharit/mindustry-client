@@ -11,6 +11,7 @@ import arc.scene.event.*;
 import arc.scene.ui.*;
 import arc.scene.ui.layout.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.graphics.*;
 import mindustry.ui.*;
 
@@ -64,7 +65,7 @@ public class LoadingFragment{
     public void setProgress(Floatp progress){
         bar.reset(0f);
         bar.visible = true;
-        bar.set(() -> ((int)(progress.get() * 100) + "%"), progress, Pal.accent);
+        bar.set(() -> ((int)(progress.get() * 100) + "%"), progress, ClientTheme.enabled() ? ClientTheme.accent : Pal.accent); // Client related
     }
 
     public void snapProgress(){

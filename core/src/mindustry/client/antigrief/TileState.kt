@@ -8,6 +8,7 @@ import arc.struct.*
 import arc.util.*
 import mindustry.Vars.*
 import mindustry.client.antigrief.TileRecords.isOrigin
+import mindustry.client.ui.*
 import mindustry.client.utils.*
 import mindustry.content.*
 import mindustry.core.*
@@ -124,7 +125,7 @@ class TileState {
                     // shut up I promise it's an array of point2s
                     val array = config as Array<Point2>
                     table.add("${array.size} blocks: " + array.joinToString(limit = 5) { "(${it.x + x}, ${it.y + y})" })
-                    table.button(Icon.copySmall) { Core.app.clipboardText = array.joinToString { "(${it.x + x}, ${it.y + y})" } }
+                    table.button(Icon.copySmall) { Notify.copy(array.joinToString { "(${it.x + x}, ${it.y + y})" }) }
                 }
 
                 config is String -> table.add("Text config:\n${config}")

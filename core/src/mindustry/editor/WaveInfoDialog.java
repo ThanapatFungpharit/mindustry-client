@@ -13,6 +13,7 @@ import arc.scene.ui.TextField.*;
 import arc.scene.ui.layout.*;
 import arc.struct.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.*;
 import mindustry.content.*;
 import mindustry.game.*;
@@ -174,7 +175,7 @@ public class WaveInfoDialog extends BaseDialog{
                     t.button(b -> {
                         b.left();
                         b.image(group.type.uiIcon).size(32f).padRight(3).scaling(Scaling.fit);
-                        b.add(group.type.localizedName).ellipsis(true).width(110f).left().color(Pal.accent);
+                        b.add(group.type.localizedName).ellipsis(true).width(110f).left().color(ClientTheme.heading());
 
                         b.add().growX();
 

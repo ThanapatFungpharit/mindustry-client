@@ -157,6 +157,7 @@ public class Binding{
     hidePlans = KeyBind.add("hide_plans", KeyCode.i, KeyCode.shiftLeft),
     invisibleUnits = KeyBind.add("invisible_units", KeyCode.o),
     invisibleAirUnits = KeyBind.add("invisible_air_units", KeyCode.o, KeyCode.shiftLeft),
+    invisibleBots = KeyBind.add("invisible_bots", KeyCode.o, KeyCode.altLeft),
     showReactorAndDomeRanges = KeyBind.add("show_reactor_and_dome_ranges", KeyCode.f9),
     togglePlacementModifiers = KeyBind.add("toggle_placement_modifiers", KeyCode.shiftLeft),
     chatAutocomplete = KeyBind.add("chat_autocomplete", KeyCode.tab),
@@ -211,11 +212,16 @@ public class Binding{
         return comboHeld(pan, button) || comboHeld(mouseMove, button);
     }
 
+    /** Client related: whether {@code bind} was just tapped and needs modifiers, so a plain bind on the same key should not also trigger. */
+    public static boolean comboTapped(KeyBind bind){
+        return bind.value.modifiers.length > 0 && arc.Core.input.keyTap(bind);
+    }
+
     private static boolean comboHeld(KeyBind bind, KeyCode button){
         Axis value = bind.value;
         if(value.key != button || value.modifiers.length == 0) return false;
         for(KeyCode mod : value.modifiers){
-            if(!arc.Core.input.keyDown(mod)) return false;
+            if(!arc.Core.input.modifierDown(mod)) return false; //either side counts, same as keyDown(KeyBind)
         }
         return true;
     }

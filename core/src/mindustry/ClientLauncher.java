@@ -61,6 +61,7 @@ public abstract class ClientLauncher extends ApplicationCore implements Platform
         loader = new LoadRenderer();
         Events.fire(new ClientCreateEvent());
 
+        ClientSettings.registerDefaults(); // Client related: before anything reads a setting
         loadFileLogger();
         platform = this;
         maxTextureSize = Gl.getInt(Gl.maxTextureSize);

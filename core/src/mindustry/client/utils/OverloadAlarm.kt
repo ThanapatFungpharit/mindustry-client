@@ -7,7 +7,6 @@ import arc.math.*
 import arc.struct.*
 import arc.util.*
 import mindustry.Vars.*
-import mindustry.game.EventType.*
 import mindustry.gen.*
 import mindustry.graphics.*
 import mindustry.world.blocks.distribution.*
@@ -17,32 +16,20 @@ import mindustry.world.blocks.distribution.*
  * A building is "overloaded" once it has been jammed for `overloadalarm-delay` seconds.
  * The "heads" are overloaded buildings whose output isn't overloaded, i.e. where the jam actually is.
  */
-object OverloadAlarm {
-    private const val SCAN_INTERVAL = 30f // ticks
+object OverloadAlarm : BuildingScan {
     private const val ALERT_COOLDOWN = 10_000L // ms
 
-    /** pos -> Time.time when first seen jammed */
-    private var since = IntFloatMap()
-    private var nextSince = IntFloatMap()
-    private val overloaded = Seq<Building>(false)
+    private val tracker = ProblemTracker<Building>(ALERT_COOLDOWN) { it }
     private val overloadedSet = IntSet()
     private val heads = Seq<Building>(false)
-    private var alerted = IntSet()
-    private var nextAlerted = IntSet()
-    private var lastAlert = 0L
-    private val timer = Interval()
     private val color = Color()
 
-    fun init() {
-        Events.on(WorldLoadEvent::class.java) { clear() }
-    }
+    override fun enabled() = Core.settings.getBool("overloadalarm")
 
-    private fun clear() {
-        since.clear()
-        overloaded.clear()
+    override fun clear() {
+        tracker.clear()
         overloadedSet.clear()
         heads.clear()
-        alerted.clear()
     }
 
     private fun jammed(b: Building) = when (b) {
@@ -72,62 +59,31 @@ object OverloadAlarm {
         return true
     }
 
-    fun update() {
-        if (!Core.settings.getBool("overloadalarm") || player == null || !state.isGame) {
-            if (!since.isEmpty || !overloaded.isEmpty) clear()
-            return
-        }
-        if (!timer.get(SCAN_INTERVAL)) return
+    override fun begin() = tracker.begin(Core.settings.getInt("overloadalarm-delay") * 60f)
 
-        val delay = Core.settings.getInt("overloadalarm-delay", 5) * 60f
-        overloaded.clear()
+    override fun visit(b: Building) {
+        if (jammed(b)) tracker.report(b)
+    }
+
+    override fun finish() {
+        tracker.finish()
         overloadedSet.clear()
         heads.clear()
-        nextSince.clear()
-
-        for (b in player.team().data().buildings) {
-            if (!jammed(b)) continue
-            val pos = b.pos()
-            val start = since.get(pos, Time.time)
-            nextSince.put(pos, start)
-            if (Time.time - start >= delay) {
-                overloaded.add(b)
-                overloadedSet.add(pos)
-            }
+        for (b in tracker.problems) if (b.isValid) overloadedSet.add(b.pos())
+        for (b in tracker.problems) if (b.isValid && isHead(b)) heads.add(b)
+        tracker.alert(heads, Core.settings.getBool("overloadalarm-notify")) { nearest, _ ->
+            Core.bundle.format("client.overloadalarm", heads.size, nearest.tileX(), nearest.tileY(), nearest.block.localizedName)
         }
-        since = nextSince.also { nextSince = since }
-
-        for (b in overloaded) if (isHead(b)) heads.add(b)
-
-        // Alert for jams that weren't already reported (a jam that clears and comes back is reported again)
-        nextAlerted.clear()
-        var nearest: Building? = null
-        var newCount = 0
-        for (h in heads) {
-            if (alerted.contains(h.pos())) {
-                nextAlerted.add(h.pos())
-            } else {
-                newCount++
-                if (nearest == null || h.dst2(player) < nearest.dst2(player)) nearest = h
-            }
-        }
-        if (nearest != null && Core.settings.getBool("overloadalarm-notify") && Time.timeSinceMillis(lastAlert) > ALERT_COOLDOWN) {
-            lastAlert = Time.millis()
-            for (h in heads) nextAlerted.add(h.pos())
-            ui.showInfoToast(Core.bundle.format("client.overloadalarm", heads.size, nearest.tileX(), nearest.tileY(), nearest.block.localizedName), 4f)
-            Sounds.uiNotify.play(Core.settings.getInt("sfxvol") / 100f)
-        }
-        alerted = nextAlerted.also { nextAlerted = alerted }
     }
 
     fun draw() {
-        if (overloaded.isEmpty || !Core.settings.getBool("overloadalarm")) return
+        if (tracker.problems.isEmpty || !Core.settings.getBool("overloadalarm")) return
         val bounds = Core.camera.bounds(Tmp.r3).grow(tilesize * 2f)
         val pulse = Mathf.absin(4f, 1f)
 
         // Every backed-up building, faintly
         color.set(Color.orange).a(0.25f + 0.25f * pulse)
-        for (b in overloaded) {
+        for (b in tracker.problems) {
             if (b.isValid && bounds.contains(b.x, b.y)) Drawf.selected(b, color)
         }
 

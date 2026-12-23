@@ -29,7 +29,7 @@ object UploadDialog : BaseDialog("@client.uploadtitle") { // FINISHME: Somehow s
                     try {
                         addImage(Pixmap(file))
                     } catch (e: Exception) {
-                        Vars.ui.showInfoToast(Core.bundle["client.failedtoloadimage"], 3f)
+                        Notify.toast(Core.bundle["client.failedtoloadimage"], 3f)
                         Log.err("Error loading image", e)
                     }
                 }
@@ -38,7 +38,7 @@ object UploadDialog : BaseDialog("@client.uploadtitle") { // FINISHME: Somehow s
 
         keyDown(Binding.paste) {
             // For some reason, it seems that interacting with the clipboard breaks sdl on Mac
-            if (OS.isMac) Vars.ui.showInfoToast("Image pasting does not work on mac.", 3f)
+            if (OS.isMac) Notify.toast("Image pasting does not work on mac.", 3f)
             else {
                 addImage(pixmapFromClipboard() ?: return@keyDown)
             }
@@ -47,7 +47,7 @@ object UploadDialog : BaseDialog("@client.uploadtitle") { // FINISHME: Somehow s
         Events.on(EventType.SendChatMessageEvent::class.java) {
             if (images.isEmpty()) return@on
             val id = InvisibleCharCoder.decode(it.message.takeLast(2)).run { (get(0).toUByte().toUInt() shl 8) or get(1).toUByte().toUInt() }.toShort()
-            Vars.ui.showInfoToast(Core.bundle.format("client.uploadingimages", images.size), 3f)
+            Notify.toast(Core.bundle.format("client.uploadingimages", images.size), 3f)
             var doneCount = 0
             val imgs = images.groupBy { img -> img.width * img.height > 1920 * 1080 }
             imgs[true]?.forEach(Pixmap::dispose) // Anything over 1920 * 1080
@@ -61,7 +61,7 @@ object UploadDialog : BaseDialog("@client.uploadtitle") { // FINISHME: Somehow s
                         image.dispose()
                         doneCount++
                         Log.debug("Thread is @", Thread.currentThread().name)
-                        if (doneCount == imgs[false]!!.size) Core.app.post { Vars.ui.showInfoToast(Core.bundle["client.finisheduploading"], 3f) } // Thread safety doesn't exist
+                        if (doneCount == imgs[false]!!.size) Core.app.post { Notify.toast(Core.bundle["client.finisheduploading"], 3f) } // Thread safety doesn't exist
                     }
                     if (!sent) { // Too large even after compression, receivers would drop it
                         image.dispose()

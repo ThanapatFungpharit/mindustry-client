@@ -24,7 +24,7 @@ public class EntityGroup<T extends Entityc> implements Iterable<T>{
     private final Rect intersectRect = new Rect();
     private final EntityIndexer indexer;
     private IntMap<T> map;
-    private QuadTree tree;
+    private IncrementalQuadTree tree; // Client related: incrementally maintained instead of rebuilt every tick
     private boolean clearing;
 
     private int index;
@@ -51,7 +51,7 @@ public class EntityGroup<T extends Entityc> implements Iterable<T>{
         array = new Seq<>(false, 32, type);
 
         if(spatial){
-            tree = new QuadTree<>(new Rect(0, 0, 0, 0));
+            tree = new IncrementalQuadTree<>(new Rect(0, 0, 0, 0), IncrementalQuadTree.slotGroup);
         }
 
         if(mapping){
@@ -83,6 +83,23 @@ public class EntityGroup<T extends Entityc> implements Iterable<T>{
 
     public void updatePhysics(){
         collisions.updatePhysics((EntityGroup<? extends Hitboxc>)this);
+    }
+
+    /**
+     * Client related: makes sure every entity is stored in the spatial tree where its current hitbox is.
+     * Only entities that left their node are moved; entities that were removed without going through this group are
+     * detected by the size check and fixed with a rebuild.
+     */
+    public void updateTree(){
+        if(tree == null) return;
+        Object[] items = array.items;
+        for(int i = 0; i < array.size; i++){
+            tree.update((IncrementalQuadTree.Member)items[i]);
+        }
+        if(tree.size() != array.size){
+            IncrementalQuadTree.fallbackRebuilds++;
+            tree.fill(array);
+        }
     }
 
     public void update(){
@@ -231,7 +248,9 @@ public class EntityGroup<T extends Entityc> implements Iterable<T>{
     /** Resizes the internal quadtree, if it is enabled.*/
     public void resize(float x, float y, float w, float h){
         if(tree != null){
-            tree = new QuadTree<>(new Rect(x, y, w, h));
+            tree = new IncrementalQuadTree<>(new Rect(x, y, w, h), IncrementalQuadTree.slotGroup);
+            // Client related: entities that are already present move over to the new tree
+            tree.fill(array);
         }
     }
 
@@ -259,6 +278,10 @@ public class EntityGroup<T extends Entityc> implements Iterable<T>{
         if(type == null) throw new RuntimeException("Cannot add a null entity!");
         array.add(type);
 
+        if(tree != null){ // Client related: insert immediately, so new entities can be found this tick
+            tree.insert((IncrementalQuadTree.Member)type);
+        }
+
         if(mappingEnabled()){
             map.put(type.id(), type);
         }
@@ -276,6 +299,10 @@ public class EntityGroup<T extends Entityc> implements Iterable<T>{
         int idx = array.indexOf(type, true);
         if(idx != -1){
             array.remove(idx);
+
+            if(tree != null){ // Client related: also takes units out of their team tree
+                IncrementalQuadTree.removeAll((IncrementalQuadTree.Member)type);
+            }
 
             //fix incorrect HEAD index since it was swapped
             if(array.size > 0 && idx != array.size){
@@ -315,6 +342,10 @@ public class EntityGroup<T extends Entityc> implements Iterable<T>{
             array.size --;
             array.items[array.size] = null;
 
+            if(tree != null){ // Client related: also takes units out of their team tree
+                IncrementalQuadTree.removeAll((IncrementalQuadTree.Member)type);
+            }
+
             if(map != null){
                 map.remove(type.id());
             }
@@ -328,6 +359,13 @@ public class EntityGroup<T extends Entityc> implements Iterable<T>{
 
     public void clear(){
         clearing = true;
+
+        if(tree != null){ // Client related: entities are not removed one by one while clearing
+            for(int i = 0; i < array.size; i++){
+                IncrementalQuadTree.removeAll((IncrementalQuadTree.Member)array.items[i]);
+            }
+            tree.clear();
+        }
 
         array.each(Entityc::remove);
         array.clear();

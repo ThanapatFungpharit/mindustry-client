@@ -1,8 +1,10 @@
 package mindustry.ui.fragments;
 
 import arc.*;
+import arc.func.*;
 import arc.graphics.*;
 import arc.input.*;
+import arc.math.*;
 import arc.math.geom.*;
 import arc.scene.*;
 import arc.scene.event.*;
@@ -16,6 +18,7 @@ import arc.util.*;
 import mindustry.ai.*;
 import mindustry.ai.types.*;
 import mindustry.client.*;
+import mindustry.client.ui.*;
 import mindustry.content.*;
 import mindustry.core.*;
 import mindustry.entities.*;
@@ -37,7 +40,7 @@ import java.util.*;
 import static mindustry.Vars.*;
 
 public class PlacementFragment{
-    final int rowWidth = 4;
+    int rowWidth = 4;
 
     public Category currentCategory = Category.distribution;
 
@@ -195,6 +198,14 @@ public class PlacementFragment{
         return false;
     }
 
+    /** Client related: index of the block one row up or down in a grid {@code width} wide, wrapping around within its column. */
+    public static int stepRow(int index, int size, int width, boolean up){
+        if(!up) return index < size - width ? index + width : index % width;
+        if(index >= width) return index - width;
+        int last = size - size % width + index;
+        return last < size ? last : Math.max(last - width, index);
+    }
+
     boolean gridUpdate(InputHandler input){
         scrollPositions.put(currentCategory, blockPane.getScrollY());
 
@@ -217,12 +228,9 @@ public class PlacementFragment{
                                 //right
                                 case 11 -> j = (j + 1) % blocks.size;
                                 //up
-                                case 12 -> {
-                                    j = (j > 3 ? j - 4 : blocks.size - blocks.size % 4 + j);
-                                    j -= (j < blocks.size ? 0 : 4);
-                                }
+                                case 12 -> j = stepRow(j, blocks.size, rowWidth, true);
                                 //down
-                                case 13 -> j = (j < blocks.size - 4 ? j + 4 : j % 4);
+                                case 13 -> j = stepRow(j, blocks.size, rowWidth, false);
                             }
                             input.block = blocks.get(j);
                             selectedBlocks.put(currentCategory, input.block);
@@ -299,13 +307,22 @@ public class PlacementFragment{
         parent.fill(full -> {
             toggler = full;
             full.bottom().right().visible(() -> ui.hudfrag.shown());
+            // Client related: a tall, narrow dock with the categories as two rows of tabs along its top
+            boolean dock = ClientTheme.hud();
+            if(dock) full.margin(ClientTheme.hudInset);
+            rowWidth = !dock ? 4 : 5;
+            // As many rows as the largest category needs, so that the tabs stay in place when switching between them
+            // The rest of the height is left to the tabs, the info box above the dock and the minimap
+            int maxRows = Mathf.clamp((int)((Core.graphics.getHeight() / Scl.scl(1f) - 460f) / 46f), 3, 6);
+            int rows = Mathf.clamp(Mathf.ceil(largestCategory() / (float)rowWidth), 1, maxRows);
+            lastTeam = null; // Fills the info box right away instead of leaving it empty until something is hovered
 
             full.table(frame -> {
 
                 //rebuilds the category table with the correct recipes
                 Runnable rebuildCategory = () -> {
                     blockTable.clear();
-                    blockTable.top().margin(5);
+                    blockTable.top().margin(ClientTheme.hud() ? 3f : 5f);
 
                     int index = 0;
 
@@ -351,8 +368,8 @@ public class PlacementFragment{
                         });
                     }
                     //add missing elements to even out table size
-                    if(index < 4){
-                        for(int i = 0; i < 4-index; i++){
+                    if(index < rowWidth){
+                        for(int i = 0; i < rowWidth-index; i++){
                             blockTable.add().size(46f);
                         }
                     }
@@ -366,7 +383,7 @@ public class PlacementFragment{
                 };
 
                 //top table with hover info
-                frame.table(Tex.buttonEdge2, top -> {
+                frame.table(dock ? ClientTheme.hudPanel : Tex.buttonEdge2, top -> {
                     topTable = top;
                     top.add(new Table()).growX().update(topTable -> {
 
@@ -407,7 +424,7 @@ public class PlacementFragment{
                                 header.left();
                                 header.add(new Image(displayBlock.uiIcon)).scaling(Scaling.fit).size(8 * 4);
                                 header.labelWrap(() -> !unlocked(displayBlock) ? Core.bundle.get("block.unknown") : displayBlock.localizedName + keyComboFinal)
-                                    .left().width(190f).padLeft(5);
+                                    .left().width(dock ? rowWidth * 46f - 95f : 190f).padLeft(5); // Client related: leaves room for the icon and the button
                                 header.add().growX();
                                 if(unlocked(displayBlock)){
                                     header.button("?", Styles.flatBordert, () -> {
@@ -425,7 +442,7 @@ public class PlacementFragment{
                                     req.table(line -> {
                                         line.left();
                                         line.image(stack.item.uiIcon).size(8 * 2);
-                                        line.add(stack.item.localizedName).maxWidth(140f).fillX().color(Color.lightGray).padLeft(2).left().get().setEllipsis(true);
+                                        line.add(stack.item.localizedName).maxWidth(dock ? 110f : 140f).fillX().color(Color.lightGray).padLeft(2).left().get().setEllipsis(true);
                                         line.label(() -> {
                                             Building core = player.core();
                                             int stackamount = Math.round(stack.amount * state.rules.buildCostMultiplier);
@@ -449,7 +466,7 @@ public class PlacementFragment{
                                 b.label(() -> {
                                     var reason = getUnplaceableReason(displayBlock);
                                     return reason == null ? "" : reason;
-                                }).width(190f).wrap();
+                                }).width(dock ? rowWidth * 46f - 60f : 190f).wrap();
                             }, () -> getUnplaceableReason(displayBlock) != null).left();
 
                         }
@@ -466,17 +483,20 @@ public class PlacementFragment{
                             topTable.row();
                             topTable.table(s -> {
                                 s.image(Icon.zoom).padRight(8).left();
-                                search = s.field(null, text -> rebuildCategory.run()).width(190f).get();
+                                var field = s.field(null, text -> rebuildCategory.run());
+                                if(dock) field.growX(); // Client related
+                                else field.width(190f);
+                                search = field.get();
                                 search.setMessageText("@players.search");
                             }).growX().padTop(extraPadTop);
                         }
                     });
-                }).colspan(3).fillX().visible(this::hasInfoBox).touchable(Touchable.enabled).row();
+                }).colspan(3).fillX().padBottom(dock ? ClientTheme.hudGap : 0f).visible(this::hasInfoBox).touchable(Touchable.enabled).row();
 
-                frame.image().color(Pal.gray).colspan(3).height(4).growX().row();
+                if(!dock) frame.image().color(Pal.gray).colspan(3).height(4).growX().row();
 
                 blockCatTable = new Table();
-                commandTable = new Table(Tex.pane2);
+                commandTable = new Table(dock ? ClientTheme.hudPanel : Tex.pane2);
                 mainStack = new Stack();
 
                 mainStack.update(() -> {
@@ -486,7 +506,7 @@ public class PlacementFragment{
 
                         //hacky, but forces command table to be same width as blocks. offset by the margins of the cells so that the sizing is exactly the same
                         if(control.input.commandMode){
-                            commandTable.getCells().peek().width(blockCatTable.getWidth() / Scl.scl(1f) - (4 * 2 + 5 * 2 + 3 * 2));
+                            commandTable.getCells().peek().width(blockCatTable.getWidth() / Scl.scl(1f) - (dock ? 12 : 4 * 2 + 5 * 2 + 3 * 2));
                         }
 
                         wasCommandMode = control.input.commandMode;
@@ -508,7 +528,7 @@ public class PlacementFragment{
                 {
                     commandTable.touchable = Touchable.enabled;
                     commandTable.add(Core.bundle.get("commandmode.name")).fill().center().labelAlign(Align.center).row();
-                    commandTable.image().color(Pal.accent).growX().pad(20f).padTop(0f).padBottom(4f).row();
+                    commandTable.image().color(ClientTheme.rule()).growX().pad(20f).padTop(0f).padBottom(4f).row();
                     commandTable.table(u -> {
 
                         /** All commands that are active on at least one of the selected units. */
@@ -804,9 +824,15 @@ public class PlacementFragment{
 
                 //blockCatTable: all blocks | all categories
                 {
-                    blockCatTable.table(Tex.pane2, blocksSelect -> {
-                        blocksSelect.margin(4).marginTop(0);
-                        blockPane = blocksSelect.pane(blocks -> blockTable = blocks).height(194f).update(pane -> {
+                    Table tabs = new Table(); // Client related
+                    if(dock){
+                        blockCatTable.background(ClientTheme.hudPanel);
+                        blockCatTable.add(tabs).growX().row();
+                        blockCatTable.image(Tex.whiteui).color(ClientTheme.hover).height(2f).growX().padTop(4f).row();
+                    }
+                    blockCatTable.table(dock ? Styles.none : Tex.pane2, blocksSelect -> {
+                        if(!dock) blocksSelect.margin(4).marginTop(0);
+                        blockPane = blocksSelect.pane(blocks -> blockTable = blocks).height(dock ? rows * 46f + 6f : 194f).update(pane -> {
                             if(pane.hasScroll()){
                                 Element result = Core.scene.getHoverElement();
                                 if(result == null || !result.isDescendantOf(pane)){
@@ -816,22 +842,27 @@ public class PlacementFragment{
                         }).grow().get();
                         blockPane.setStyle(Styles.smallPane);
                         blocksSelect.row();
+                        if(dock) blocksSelect.image(Tex.whiteui).color(ClientTheme.hover).height(2f).growX().row();
                         blocksSelect.table(t -> {
-                            t.image().color(Pal.gray).height(4f).colspan(4).growX();
-                            t.row();
+                            if(!dock){
+                                t.image().color(Pal.gray).height(4f).colspan(4).growX();
+                                t.row();
+                            }
                             control.input.buildPlacementUI(t);
                         }).name("inputTable").growX();
                     }).growX().fillY().bottom().touchable(Touchable.enabled);
-                    blockCatTable.table(categories -> {
+                    Cons<Table> buildCategories = categories -> {
                         categories.bottom();
-                        categories.add(new Image(Styles.black6){
+                        int tabColumns = dock ? Mathf.ceil(Category.all.length / 2f) : 2; // Client related
+                        if(!dock) categories.add(new Image(Styles.black6){
                             @Override
                             public void draw(){
                                 if(height <= Scl.scl(3f)) return;
                                 getDrawable().draw(x, y, width, height - Scl.scl(3f));
                             }
                         }).colspan(2).growX().growY().padTop(-3f).row();
-                        categories.defaults().size(50f);
+                        if(dock) categories.defaults().height(46f).width(rowWidth * 46f / tabColumns);
+                        else categories.defaults().size(50f);
 
                         ButtonGroup<ImageButton> group = new ButtonGroup<>();
 
@@ -845,10 +876,11 @@ public class PlacementFragment{
 
                         int f = 0;
                         for(Category cat : getCategories()){
-                            if(f++ % 2 == 0) categories.row();
+                            if(f++ % tabColumns == 0) categories.row();
 
                             if(categoryEmpty[cat.ordinal()]){
-                                categories.image(Styles.black6);
+                                if(dock) categories.add();
+                                else categories.image(Styles.black6);
                                 continue;
                             }
 
@@ -857,7 +889,7 @@ public class PlacementFragment{
                                 needsAssign = false;
                             }
 
-                            categories.button(ui.getIcon(cat.name()), Styles.clearTogglei, () -> {
+                            categories.button(ui.getIcon(cat.name()), dock ? ClientTheme.hudTab : Styles.clearTogglei, () -> {
                                 currentCategory = cat;
                                 if(control.input.block != null){
                                     control.input.block = getSelectedBlock(currentCategory);
@@ -865,7 +897,13 @@ public class PlacementFragment{
                                 rebuildCategory.run();
                             }).group(group).update(i -> i.setChecked(currentCategory == cat)).name("category-" + cat.name());
                         }
-                    }).fillY().bottom().touchable(Touchable.enabled);
+                    };
+                    if(dock){
+                        tabs.touchable = Touchable.enabled;
+                        buildCategories.get(tabs);
+                    }else{
+                        blockCatTable.table(buildCategories).fillY().bottom().touchable(Touchable.enabled);
+                    }
                 }
 
                 mainStack.add(blockCatTable);
@@ -878,6 +916,12 @@ public class PlacementFragment{
                 });
             });
         });
+    }
+
+    private int largestCategory(){
+        int max = 0;
+        for(Category cat : Category.all) max = Math.max(max, getUnlockedByCategory(cat).size);
+        return max;
     }
 
     @Nullable String getUnplaceableReason(Block block){
@@ -929,7 +973,7 @@ public class PlacementFragment{
 
         if (!ClientVars.hidingUnits) {
             //check for a unit
-            Unit unit = Units.closestOverlap(Core.input.mouseWorldX(), Core.input.mouseWorldY(), Core.input.shift() ? tilesize * 6 : 5f, u -> !u.isLocal() && u.displayable() && !(ClientVars.hidingAirUnits && u.isFlying()));
+            Unit unit = Units.closestOverlap(Core.input.mouseWorldX(), Core.input.mouseWorldY(), Core.input.shift() ? tilesize * 6 : 5f, u -> !u.isLocal() && u.displayable() && !ClientVars.isHidden(u));
             //if cursor has a unit, display it
             if (unit != null) return unit;
         }

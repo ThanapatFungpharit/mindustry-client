@@ -7,6 +7,7 @@ import arc.scene.ui.*;
 import arc.scene.ui.layout.*;
 import arc.struct.*;
 import arc.util.*;
+import mindustry.client.ui.ClientTheme;
 import mindustry.annotations.Annotations.*;
 import mindustry.client.*;
 import mindustry.client.utils.*;
@@ -16,6 +17,8 @@ import mindustry.graphics.*;
 import mindustry.ui.builder.*;
 import mindustry.ui.builder.UiBuilder.*;
 import mindustry.ui.dialogs.*;
+
+import java.net.*;
 
 import static mindustry.Vars.*;
 
@@ -177,15 +180,15 @@ public class Menus{
 
     static Dialog newMenuDialog(String title, String message, String[][] options, Cons2<Integer, Dialog> buttonListener){
         return new Dialog(title){{
-            setFillParent(true);
+            setFillParent(!ClientTheme.enabled()); // Client related
             removeChild(titleTable);
             cont.add(titleTable).width(400f);
 
             cont.row();
-            cont.image().width(400f).pad(2).colspan(2).height(4f).color(Pal.accent).bottom();
+            cont.image().width(400f).pad(2).colspan(2).height(ClientTheme.enabled() ? 2f : 4f).color(ClientTheme.rule()).bottom(); // Client related
             cont.row();
             cont.pane(table -> {
-                table.add(message).width(400f).wrap().get().setAlignment(Align.center);
+                table.add(message).width(400f).wrap().get().setAlignment(ClientTheme.messageAlign()); // Client related
                 table.row();
 
                 int option = 0;
@@ -206,7 +209,7 @@ public class Menus{
                         option++;
                     }
                 }
-            }).growX();
+            }).growX().maxHeight(ClientTheme.enabled() ? Core.graphics.getHeight() / Scl.scl() * 0.75f : Float.NEGATIVE_INFINITY); // Client related
         }};
     }
 
@@ -383,9 +386,20 @@ public class Menus{
 
     @Remote(variants = Variant.both)
     public static void openURI(String uri){
-        if(uri == null) return;
+        if(uri == null || !isWebLink(uri)) return;
 
         ui.showConfirm(Core.bundle.format("linkopen", uri), () -> { if(Core.input.shift()) Core.app.setClipboardText(uri); else Core.app.openURI(uri); });
+    }
+
+    /** @return whether this is an http(s) link. */
+    public static boolean isWebLink(String uri){
+        try{
+            URI parsed = new URI(uri);
+            String scheme = parsed.getScheme();
+            return ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) && parsed.getHost() != null;
+        }catch(URISyntaxException e){
+            return false;
+        }
     }
 
     @Remote(variants = Variant.both)

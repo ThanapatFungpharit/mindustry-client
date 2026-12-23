@@ -247,7 +247,8 @@ public class Renderer implements ApplicationListener{
             }
         }
 
-        PerfCounter.render.end();
+        PerfCounter.clientDraw.finishParts();
+        PerfCounter.render.end(PerfCounter.clientDraw.latestValueNs());
     }
 
     public void updateAllDarkness(){
@@ -438,7 +439,11 @@ public class Renderer implements ApplicationListener{
             DebugCollisionRenderer.draw();
         }
 
-        Draw.draw(Layer.space, Client.INSTANCE::draw);
+        Draw.draw(Layer.space, () -> { // Client related
+            PerfCounter.clientDraw.beginPart();
+            Client.INSTANCE.draw();
+            PerfCounter.clientDraw.endPart();
+        });
 
         Draw.reset();
         Draw.flush();
