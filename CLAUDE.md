@@ -21,6 +21,10 @@ If an `Arc` checkout exists next to this repo (`../Arc`, capital A), it is used 
 
 The Gradle wrapper is pinned to 9.5.1, older than upstream's: the Android Gradle plugin 8.13 in `android/build.gradle` fails on 9.6+, which breaks every task when an Android SDK is configured. Keep the pin when merging until that plugin is upgraded.
 
+## Versions and releases
+
+`v8` and build numbers like 160.9 are the *game* version. Client releases follow the antigrief client's v8 builds: the tag is the run number of the `Java Tests` workflow and the name is `<short commit>, MMM. D, YYYY`, which has to equal `clientVersion` because the updater compares them. `tests.yml` publishes one for every push to `v8`; don't create version tags by hand.
+
 ## Architecture
 
 - **Vanilla game code**: `core/src/mindustry/**` (Java). `mindustry.gen.*` (entities like `Unit`, `Building`, `Call` remote methods) is **generated** by the `annotations` processor (via kapt) from `entities/comp/*Comp.java` and `@Remote` methods — edit the component classes, never generated code.

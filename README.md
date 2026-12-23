@@ -1,6 +1,5 @@
 ![Logo](foo.png)
 
-[![Release Update](../../actions/workflows/release.yml/badge.svg)](../../actions/workflows/release.yml)
 [![Tests](../../actions/workflows/tests.yml/badge.svg?branch=v8)](../../actions/workflows/tests.yml)
 [![Discord](https://img.shields.io/discord/741710208501547161.svg?logo=discord&logoColor=white&logoWidth=20&labelColor=7289DA&label=Discord&color=17cf48)](https://discord.gg/yp9ZW7j)
 
@@ -10,7 +9,6 @@ Null Client is a fork of [Mindustry](https://github.com/Anuken/Mindustry), based
 Download `desktop.jar` from the [latest release](../../releases/latest) and run it with Java 25 or newer. If there is no release yet, [build it yourself](#building). The client checks this repository for new releases and offers to install them.
 
 ## [Changelog](./core/assets/changelog)
-## [Development Builds](../../actions/workflows/tests.yml)
 ## Steam
 ### Windows
 There are 2 methods to install the client on steam for windows.
@@ -43,7 +41,7 @@ If you are a first-time contributor looking for features to implement or bugs to
 
 ## Building
 
-Every pushed commit is built automatically. The jar is attached to its [workflow run](../../actions/workflows/tests.yml) (downloading it requires a GitHub account).
+Every push to `v8` is built, tested and [released](../../releases) automatically. Jars of other branches are attached to their [workflow run](../../actions/workflows/tests.yml) (downloading them requires a GitHub account).
 
 If you'd rather compile on your own, follow these instructions.
 First, make sure you have [JDK 25](https://adoptium.net/temurin/releases/?os=any&arch=any&version=25) installed. **Other JDK versions will not work.** The Mindcode compiler is a git submodule, so run `git submodule update --init --recursive` once after cloning. Open a terminal in the Mindustry directory and run the following commands:
