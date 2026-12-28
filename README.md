@@ -3,7 +3,7 @@
 [![Tests](../../actions/workflows/tests.yml/badge.svg?branch=v8)](../../actions/workflows/tests.yml)
 [![Discord](https://img.shields.io/discord/741710208501547161.svg?logo=discord&logoColor=white&logoWidth=20&labelColor=7289DA&label=Discord&color=17cf48)](https://discord.gg/yp9ZW7j)
 
-Null Client is a fork of [Mindustry](https://github.com/Anuken/Mindustry), based on the [mindustry-antigrief client](https://github.com/mindustry-antigrief/mindustry-client).
+Null Client is a fork of [Mindustry](https://github.com/Anuken/Mindustry), based on the [foo client](https://github.com/mindustry-antigrief/mindustry-client).
 
 # Installing
 Download `desktop.jar` from the [latest release](../../releases/latest) and run it with Java 25 or newer. If there is no release yet, [build it yourself](#building). The client checks this repository for new releases and offers to install them.
