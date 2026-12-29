@@ -7,6 +7,7 @@ import arc.struct.*
 import arc.util.*
 import mindustry.*
 import mindustry.client.*
+import mindustry.client.proxy.*
 import mindustry.core.*
 import mindustry.gen.*
 import mindustry.net.*
@@ -67,7 +68,7 @@ class BotConnection(private val identity: BotIdentity, private val ip: String, p
         })
         Threads.daemon("MultiClient ${identity.name} connect") {
             try {
-                client.connect(5000, ip, port, port)
+                ConnectionProxy.connect(client, ip, port)
             } catch (e: Exception) {
                 Core.app.post { close("connect failed: ${e.message}") }
             }

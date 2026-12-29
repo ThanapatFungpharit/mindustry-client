@@ -7,6 +7,7 @@ import arc.util.*;
 import mindustry.*;
 import mindustry.client.antigrief.*;
 import mindustry.client.multiclient.*;
+import mindustry.client.proxy.*;
 import mindustry.client.ui.*;
 import mindustry.client.utils.*;
 import mindustry.content.*;
@@ -243,6 +244,14 @@ public class ClientSettings{
 
         category("scheme");
         check("schemetools", true);
+
+        category("proxy");
+        check("proxy-enabled", false);
+        text("proxy-address", "");
+        text("proxy-port", String.valueOf(ConnectionProxy.DEFAULT_PORT));
+        text("proxy-user", "");
+        custom("proxy-password", "", ProxySettings::password);
+        custom("proxy-test", null, ProxySettings::test);
 
         category("misc");
         custom("updateurl", null, SettingsTable::updatePref);
