@@ -33,6 +33,15 @@ import kotlin.math.*
  * handles them in order, and the expected inventory is used meanwhile.
  */
 class AutoTransfer(private val actor: Actor = Actor.Local) {
+    /** How important a need is, most important first. A lower level never beats a higher one, whatever the amounts. */
+    private enum class Level {
+        /** A turret low on ammo with an enemy near */
+        FIGHT,
+        /** A building that can't run its next cycle without the item */
+        EMPTY,
+        TOP_UP
+    }
+
     /** Who transfers: their unit, and how their actions reach the server. */
     interface Actor {
         /** The unit doing the transfers, or null when there is none. */
@@ -91,6 +100,10 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
         private const val IDLE_WEIGHT = 0.25F
         /** Turret ammo demand is weighted down relative to factory demand */
         private const val AMMO_WEIGHT = 0.5F
+        /** Turrets with less ammo than this (0-1) are low */
+        private const val LOW_AMMO = 0.25F
+        /** Enemies this far outside a turret's range count as near, so that ammo arrives before the fight does */
+        private const val FIGHT_MARGIN = 8F * tilesize
         /** Minimum seconds of stock a building should have before it counts as sufficiently supplied */
         private const val MIN_HORIZON = 5F
         /** Number of transfer cycles a building's stock should last */
@@ -166,6 +179,8 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
     /** Raw amount of each item wanted by buildings that actually need it */
     val counts = IntArray(content.items().size)
     val ammoCounts = IntArray(content.items().size)
+    /** Items wanted by a building above [Level.TOP_UP], which are worth a trip however few it takes */
+    private val important = BooleanArray(content.items().size)
     var core: Building? = null
     /** Set when the next scan should be a normal transfer, so that draining and supplying take turns */
     var justTransferred = false
@@ -173,6 +188,8 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
     private var draining: Item? = null
     /** Highest damage of the ammo turrets in range want, to judge each ammo against */
     private var maxAmmoDps = 0F
+    /** Raw amount of each item waiting in full buildings, for [drain] */
+    private val drainCounts = IntArray(content.items().size)
 
     /** What we will hold once the server has handled everything we sent: [pending] predictions, else the real inventory. */
     private var stackItem: Item? = null
@@ -195,6 +212,7 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
         /** How much it accepts, not counting what others already bring */
         var accepted = 0
         var urgency = 0F
+        var level = Level.TOP_UP
         var ammo = false
         var dps = 0F
         var requestable = false
@@ -206,6 +224,11 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
     private val candidates = Seq<Demand>()
     private var trip = Seq<Demand>()
     private var bestTrip = Seq<Demand>()
+    /** Level of [bestTrip], null without a trip */
+    private var bestLevel: Level? = null
+    private val byNeed = Comparator<Demand> { a, b ->
+        if (a.level != b.level) a.level.compareTo(b.level) else (b.urgency * weight(b)).compareTo(a.urgency * weight(a))
+    }
 
     private val consumption = ConsumptionTracker()
 
@@ -247,13 +270,16 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
         timer = 0F // Not -= delay, a lag spike shouldn't cause a burst of actions
         counts.fill(0) // reset needed item counters
         ammoCounts.fill(0)
+        important.fill(false)
         maxAmmoDps = 0F
         demandCount = 0
         queued = null
         consumption.prune()
-        if (!justTransferred && drain && drain()) return
+        val gathered = gather()
+        val fight = gathered && bestLevel == Level.FIGHT
+        if (!fight && !justTransferred && drain && drain()) return
         justTransferred = false
-        transfer()
+        if (gathered) transfer()
     }
 
     /** Works out [stackItem] and [stackAmount]: the real inventory, adjusted for what the server hasn't answered yet. */
@@ -341,20 +367,20 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
     }
 
     /**
-     * Performs at most one action per call, the most useful one: deposit into the neediest building, return an unneeded
-     * item, or take the item for the most useful trip.
+     * Collects what the buildings in range need, and plans the [bestTrip], for [item], with it.
+     * @return false if transfers aren't possible right now
      */
-    private fun transfer() {
+    private fun gather(): Boolean {
+        item = null
+        bestTrip.clear()
+        bestLevel = null
         core = if (fromCores) me.closestCore() else null
         containers.clear()
         if (actor.local && Navigation.currentlyFollowing is MinePath) { // Only allow autotransfer + minepath when within mineTransferRange
-            if (core != null && (Navigation.currentlyFollowing as MinePath).tile?.within(core, mineTransferRange - tilesize * 10) != true) return
+            if (core != null && (Navigation.currentlyFollowing as MinePath).tile?.within(core, mineTransferRange - tilesize * 10) != true) return false
         } // Ngl this looks spaghetti
 
-        val buildTree = me.team.data().buildingTree ?: return
-        val unit = me
-        val heldItem = stackItem
-        val held = stackAmount
+        val buildTree = me.team.data().buildingTree ?: return false
 
         buildTree.intersect(me.x - itemTransferRange, me.y - itemTransferRange, itemTransferRange * 2, itemTransferRange * 2, builds.clear()) // grab all buildings in range
 
@@ -369,63 +395,101 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
         builds.retainAll { it.block.findConsumer<Consume?> { it is ConsumeItems || it is ConsumeItemFilter || it is ConsumeItemDynamic } != null && it !is NuclearReactorBuild && me.within(it, itemTransferRange) }
             .each { processTransferTarget(it, minItems) }
         if (core == null) core = bestContainer()
+        planBestTrip()
+        return true
+    }
+
+    /** Finds the trip that does the most good per deposit: sets [bestTrip], [bestLevel] and [item]. */
+    private fun planBestTrip() {
+        val source = core ?: return
+        if (!me.within(source, itemTransferRange)) return
+        val heldItem = stackItem
+        val held = stackAmount
+        val returning = heldItem != null && held > 0
+        val reserve = if (source is CoreBlock.CoreBuild) minCoreItems else 0
+        var bestValue = 0F
+        for (id in counts.indices) {
+            if (!important[id] && counts[id] + ammoCounts[id] < minTransferTotal) continue
+            val i = content.item(id)
+            val carried = if (i == heldItem) held else 0
+            val available = source.items[i] - TransferPlanner.outgoing(source, i) + carried
+            val cap = min(if (i == heldItem) held + me.maxAccepted(i) else me.itemCapacity(), available)
+            if (cap < minTransfer) continue
+            var value = planTrip(i, cap, available - reserve)
+            if (value <= 0F) continue
+            val level = trip.first().level
+            // Carrying something else back first costs a deposit too
+            if (returning && i != heldItem) {
+                val stops = trip.count { it.level == level }
+                value = value * stops / (stops + 1)
+            }
+            if (beats(level, value, bestLevel, bestValue)) {
+                bestLevel = level
+                bestValue = value
+                item = i
+                val t = bestTrip; bestTrip = trip; trip = t
+            }
+        }
+    }
+
+    /**
+     * Performs at most one action per call, the most useful one: deposit into the neediest building, return an unneeded
+     * item, or take the item for the most useful trip.
+     */
+    private fun transfer() {
+        val heldItem = stackItem
+        val held = stackAmount
+        val target = item
+        val source = core
 
         // 1. Deposit what we're holding where it does the most good per deposit
         if (heldItem != null && held > 0) {
             var best: Building? = null
+            var level: Level? = null
             var bestValue = 0F
+            var whole: Building? = null // The best one that takes everything
+            var wholeLevel: Level? = null
+            var wholeValue = 0F
             for (i in 0 until demandCount) {
                 val d = demands[i]
                 if (d.item != heldItem || d.urgency <= 0F || !canDepositInto(d.build, heldItem)) continue
                 // Others' plans count here too: leave their buildings to them
                 val planned = TransferPlanner.incoming(d.build, heldItem, this, d.ammo, true)
-                val amount = min(d.build.acceptStack(heldItem, held, unit) - planned, held)
+                val amount = min(d.build.acceptStack(heldItem, held, me) - planned, held)
                 if (amount < min(minTransfer, held)) continue // Not worth a deposit
                 val value = d.urgency * amount * weight(d)
-                if (value > bestValue) { bestValue = value; best = d.build }
+                if (beats(d.level, value, level, bestValue)) { level = d.level; bestValue = value; best = d.build }
+                if (amount >= held && beats(d.level, value, wholeLevel, wholeValue)) { wholeLevel = d.level; wholeValue = value; whole = d.build }
             }
-            if (best != null) return depositOrQueue(best)
-        }
-
-        // 2. Plan the trip that does the most good per deposit
-        val source = core ?: return
-        if (!me.within(source, itemTransferRange)) return
-        val returning = heldItem != null && held > 0
-        var bestValue = 0F
-        var target: Item? = null
-        bestTrip.clear()
-        for (id in counts.indices) {
-            if (counts[id] + ammoCounts[id] < minTransferTotal) continue
-            val i = content.item(id)
-            val same = i == heldItem
-            var available = source.items[i] - TransferPlanner.outgoing(source, i) - (if (source is CoreBlock.CoreBuild) minCoreItems else 0)
-            if (same) available += held
-            val cap = min(if (same) held + unit.maxAccepted(i) else unit.itemCapacity(), available)
-            if (cap < minTransfer) continue
-            var value = planTrip(i, cap)
-            // Carrying something else back first costs a deposit too
-            if (returning && !same) value = value * trip.size / (trip.size + 1)
-            if (value > bestValue) {
-                bestValue = value
-                target = i
-                val t = bestTrip; bestTrip = trip; trip = t
+            if (best != null) {
+                val tripLevel = bestLevel
+                // Something more important needs another item: put this one away with a single deposit
+                if (tripLevel != null && tripLevel < level!! && target != heldItem) {
+                    val place = whole ?: source?.takeIf { it.acceptStack(heldItem, held, me) > 0 }
+                    if (place != null) {
+                        justTransferred = true
+                        return depositOrQueue(place)
+                    }
+                }
+                return depositOrQueue(best)
             }
         }
-        item = target
-        if (target == null) return
 
-        // 3. Holding something nobody nearby needs: put it back first
-        if (returning && heldItem != target) {
-            if (source.acceptStack(heldItem, held, unit) > 0) depositOrQueue(source)
+        if (target == null || source == null) return
+
+        // 2. Holding something nobody nearby needs: put it back first
+        if (heldItem != null && held > 0 && heldItem != target) {
+            if (source.acceptStack(heldItem, held, me) > 0) depositOrQueue(source)
             justTransferred = true
             return
         }
 
-        // 4. Take exactly what the trip delivers, and tell the others where it goes
+        // 3. Take exactly what the trip delivers, and tell the others where it goes
         var total = 0
         for (d in bestTrip) total += d.alloc
         val amount = total - (if (heldItem == target) held else 0)
         if (amount < minTransfer) return
+        draining = null // A fight can come between picking up a drained item and dropping it off
         actor.requestItem(source, target, amount)
         TransferPlanner.withdrew(this, source, target, amount)
         TransferPlanner.releaseAll(this)
@@ -434,21 +498,33 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
         justTransferred = true
     }
 
+    /** Whether a need of [level] worth [value] comes before the best one so far, if any. */
+    private fun beats(level: Level, value: Float, bestLevel: Level?, bestValue: Float) =
+        value > 0F && (bestLevel == null || level < bestLevel || (level == bestLevel && value > bestValue))
+
     /** The container in range whose items can do the most good, the closest one if none has anything that is needed. */
     private fun bestContainer(): Building? {
         var best: Building? = null
-        var bestValue = -1F
+        var bestLevel: Level? = null
+        var bestValue = 0F
         var bestDst = 0F
         for (c in containers) {
+            var level: Level? = null
             var value = 0F
             for (i in 0 until demandCount) {
                 val d = demands[i]
                 val amount = min(d.accepted, c.items[d.item] - TransferPlanner.outgoing(c, d.item))
-                if (d.urgency > 0F && amount >= minTransfer && canDepositInto(d.build, d.item)) value += amount * d.urgency * weight(d)
+                if (d.urgency <= 0F || amount < minTransfer || !canDepositInto(d.build, d.item)) continue
+                if (level == null || d.level < level) { // Only the most important needs count
+                    level = d.level
+                    value = 0F
+                }
+                if (d.level == level) value += amount * d.urgency * weight(d)
             }
             val dst = c.dst2(me)
-            if (value > bestValue || (value == bestValue && dst < bestDst)) {
+            if (best == null || (level != null && beats(level, value, bestLevel, bestValue)) || (level == bestLevel && value == bestValue && dst < bestDst)) {
                 best = c
+                bestLevel = level
                 bestValue = value
                 bestDst = dst
             }
@@ -460,10 +536,11 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
     private fun weight(d: Demand) = if (!d.ammo) 1F else AMMO_WEIGHT * if (maxAmmoDps > 0F) 0.5F + 0.5F * d.dps / maxAmmoDps else 1F
 
     /**
-     * Plans a trip carrying up to [cap] of [item] into [trip]: the neediest buildings first, each getting what it takes, so
-     * all but the last are filled by one deposit each. @return the urgency-weighted items delivered per deposit
+     * Plans a trip carrying up to [cap] of [item] into [trip], of which only a [Level.FIGHT] may use more than [spare]: the
+     * most important and neediest buildings first, each getting what it takes, so all but the last are filled by one deposit each.
+     * @return the urgency-weighted items delivered per deposit, counting only the stops of the first one's [Level]
      */
-    private fun planTrip(item: Item, cap: Int): Float {
+    private fun planTrip(item: Item, cap: Int, spare: Int): Float {
         candidates.clear()
         trip.clear()
         for (i in 0 until demandCount) {
@@ -472,18 +549,24 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
             candidates.add(d)
         }
         if (candidates.isEmpty) return 0F
-        candidates.sort { d -> -d.urgency * weight(d) }
+        candidates.sort(byNeed)
         var left = cap
         var value = 0F
+        var stops = 0
         for (d in candidates) {
             if (left < minTransfer || trip.size >= MAX_STOPS) break
-            val alloc = min(d.accepted, left)
+            val allowed = if (d.level == Level.FIGHT) left else min(left, spare - (cap - left))
+            if (allowed < minTransfer) continue
+            val alloc = min(d.accepted, allowed)
             d.alloc = alloc
             trip.add(d)
-            value += alloc * d.urgency * weight(d)
+            if (d.level == trip.first().level) {
+                value += alloc * d.urgency * weight(d)
+                stops++
+            }
             left -= alloc
         }
-        return if (trip.isEmpty) 0F else value / trip.size
+        return if (stops == 0) 0F else value / stops
     }
 
     /** Things we never want to put into [build]. */
@@ -518,22 +601,21 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
             return true
         }
 
-        counts.fill(0)
+        drainCounts.fill(0)
         for (b in builds) {
             val i = drainable(b) ?: continue
-            counts[i.id.toInt()] += b.items[i] - TransferPlanner.outgoing(b, i)
+            drainCounts[i.id.toInt()] += b.items[i] - TransferPlanner.outgoing(b, i)
         }
         var best: Item? = null
         var bestAmount = max(minTransferTotal, minTransfer) - 1
-        for (id in counts.indices) {
+        for (id in drainCounts.indices) {
             val i = content.item(id)
-            val amount = min(counts[id], me.itemCapacity())
+            val amount = min(drainCounts[id], me.itemCapacity())
             if (amount > bestAmount && drainDestination(i, amount, bestContainers) != null) {
                 best = i
                 bestAmount = amount
             }
         }
-        counts.fill(0) // transfer() counts its own needs here if there is nothing to drain
         if (best == null || !pickUp(best, me.itemCapacity())) return false
         draining = best
         return true
@@ -616,26 +698,30 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
                     val rate = consumption.rate(build, id, current, staticRate(build, i.amount.toFloat()))
                     val acceptedC = build.acceptStack(i.item, build.getMaximumAccepted(i.item), me)
                     if (acceptedC < minTransfer) return@forEach
-                    addDemand(build, i.item, acceptedC, urgency(current, build.getMaximumAccepted(i.item), i.amount, rate, active), hasMinItems(i.item, max(i.amount, minItems)))
+                    addDemand(build, i.item, acceptedC, urgency(current, build.getMaximumAccepted(i.item), i.amount, rate, active), level(current, i.amount, active), hasMinItems(i.item, max(i.amount, minItems)))
                 }
             }
             is ConsumeItemFilter -> {
                 val turret = build as? ItemTurret.ItemTurretBuild
+                val level: Level
                 // Filter consumers burn any of several items, so judge them by their total stock rather than per item
                 val urgency = if (turret != null) {
                     val block = turret.block as ItemTurret
                     val rate = consumption.rate(build, consumption.wholeStock, turret.totalAmmo, Float.NaN)
-                    urgency(turret.totalAmmo, block.maxAmmo, block.ammoPerShot, rate, true)
+                    level = turretLevel(turret)
+                    val urgency = urgency(turret.totalAmmo, block.maxAmmo, block.ammoPerShot, rate, true)
+                    if (level == Level.FIGHT) max(urgency, 1F - TurretFeeder.fill(turret)) else urgency // Whatever the fill target is
                 } else {
                     val total = build.items.total()
+                    level = level(total, 1, active)
                     val rate = consumption.rate(build, consumption.wholeStock, total, staticRate(build, 1F))
                     urgency(total, build.block.itemCapacity, 1, rate, active)
                 }
                 content.items().each { i ->
                     val acceptedC = if (i == Items.blastCompound && build.block.findConsumer<Consume> { it is ConsumeItemExplode } != null) 0 else build.acceptStack(i, Int.MAX_VALUE, me)
                     if (acceptedC < minTransfer || !build.block.consumesItem(i)) return@each
-                    if (turret != null) addDemand(build, i, acceptedC, urgency, hasMinItems(i), true, getAmmoScore((build.block as ItemTurret).ammoTypes.get(i)))
-                    else addDemand(build, i, acceptedC, urgency, hasMinItems(i))
+                    if (turret != null) addDemand(build, i, acceptedC, urgency, level, hasMinItems(i, if (level == Level.FIGHT) minTransfer else minItems), true, getAmmoScore((build.block as ItemTurret).ammoTypes.get(i)))
+                    else addDemand(build, i, acceptedC, urgency, level, hasMinItems(i))
                 }
             }
             is ConsumeItemDynamic -> {
@@ -645,14 +731,14 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
                     val rate = consumption.rate(build, id, current, Float.NaN)
                     val acceptedC = build.getMaximumAccepted(i.item) - current
                     if (acceptedC < minTransfer) return@forEach
-                    addDemand(build, i.item, acceptedC, urgency(current, build.getMaximumAccepted(i.item), i.amount, rate, active), hasMinItems(i.item, max(i.amount, minItems)))
+                    addDemand(build, i.item, acceptedC, urgency(current, build.getMaximumAccepted(i.item), i.amount, rate, active), level(current, i.amount, active), hasMinItems(i.item, max(i.amount, minItems)))
                 }
             }
             else -> throw IllegalStateException("This should never happen. Report this.")
         }
     }
 
-    private fun addDemand(build: Building, item: Item, accepted: Int, urgency: Float, requestable: Boolean, ammo: Boolean = false, dps: Float = 0F) {
+    private fun addDemand(build: Building, item: Item, accepted: Int, urgency: Float, level: Level, requestable: Boolean, ammo: Boolean = false, dps: Float = 0F) {
         val d = if (demandCount < demands.size) demands[demandCount] else Demand().also { demands.add(it) }
         demandCount++
         d.build = build
@@ -660,6 +746,7 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
         // What others are already bringing (and deposits in flight) won't be needed from us. Turret ammo is shared by every ammo type
         d.accepted = max(accepted - TransferPlanner.incoming(build, item, this, ammo, true), 0)
         d.urgency = urgency
+        d.level = level
         d.ammo = ammo
         d.dps = dps
         d.requestable = requestable
@@ -667,12 +754,22 @@ class AutoTransfer(private val actor: Actor = Actor.Local) {
         if (urgency <= 0F || !requestable || d.accepted < minTransfer) return // Sufficiently supplied, already served, or the source can't spare this item
 
         val id = item.id.toInt()
+        if (level < Level.TOP_UP) important[id] = true
         if (ammo) {
             ammoCounts[id] += d.accepted
             maxAmmoDps = max(maxAmmoDps, dps)
         } else {
             counts[id] += d.accepted
         }
+    }
+
+    /** The [Level] of a building with [current] of what it uses [perUse] of at once. [active]: see [urgency]. */
+    private fun level(current: Int, perUse: Int, active: Boolean) = if (active && current < perUse) Level.EMPTY else Level.TOP_UP
+
+    private fun turretLevel(turret: ItemTurret.ItemTurretBuild): Level {
+        val level = level(turret.totalAmmo, (turret.block as ItemTurret).ammoPerShot, turret.enabled)
+        val low = level == Level.EMPTY || TurretFeeder.fill(turret) < LOW_AMMO
+        return if (turret.enabled && low && turret.enemyNear(FIGHT_MARGIN)) Level.FIGHT else level
     }
 
     /**

@@ -12,6 +12,7 @@ import arc.util.*;
 import arc.util.Log.*;
 import arc.util.io.*;
 import mindustry.*;
+import mindustry.client.proxy.*;
 import mindustry.game.EventType.*;
 import mindustry.net.Administration.*;
 import mindustry.net.Net.*;
@@ -31,6 +32,8 @@ public class ArcNetProvider implements NetProvider{
     private static final int maxDiscoveryResponses = 5;
 
     final Client client;
+    /** Client related: the server's address if the connection goes through a proxy, where the client only sees the local end of the tunnel. */
+    private volatile @Nullable InetSocketAddress proxiedAddress;
     final Prov<DatagramPacket> packetSupplier = () -> new DatagramPacket(new byte[512], 512);
 
     final Server server;
@@ -83,6 +86,8 @@ public class ArcNetProvider implements NetProvider{
                 Connect c = new Connect();
                 c.addressTCP = connection.getRemoteAddressTCP().getAddress().getHostAddress();
                 if(connection.getRemoteAddressTCP() != null) c.addressTCP = connection.getRemoteAddressTCP().toString();
+                var proxied = proxiedAddress;
+                if(proxied != null) c.addressTCP = proxied.toString(); // The usid depends on the address, so it has to be the real one
 
                 Core.app.post(() -> net.handleClientReceived(c));
             }
@@ -243,7 +248,9 @@ public class ArcNetProvider implements NetProvider{
                     }
                 });
 
-                client.connect(5000, ip, port, port);
+                var tunnel = ConnectionProxy.open(ip, port);
+                proxiedAddress = tunnel == null ? null : tunnel.getTarget();
+                ConnectionProxy.connect(client, tunnel, ip, port);
                 success.run();
             }catch(Exception e){
                 if(netClient.isConnecting()){
@@ -275,6 +282,21 @@ public class ArcNetProvider implements NetProvider{
 
     @Override
     public void pingHost(String address, int port, Cons<Host> valid, Cons<Exception> invalid){
+        if(ConnectionProxy.handles(address)){ // Client related
+            try{
+                int timeout = Core.settings.getInt("serverbrowserpinglimit", 2000);
+                var host = ConnectionProxy.ping(address, port, timeout, port == Vars.port, (ping, ip, realPort, data) -> {
+                    Host result = NetworkIO.readServerData(ping, ip.getHostAddress(), data);
+                    result.port = realPort;
+                    return result;
+                });
+                Core.app.post(() -> valid.get(host));
+            }catch(Exception e){
+                Core.app.post(() -> invalid.get(e));
+            }
+            return;
+        }
+
         try{
             var host = pingHostImpl(address, port);
             Core.app.post(() -> valid.get(host));

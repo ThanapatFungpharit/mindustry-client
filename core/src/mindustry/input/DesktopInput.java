@@ -535,6 +535,7 @@ public class DesktopInput extends InputHandler{
         }
 
         if (input.keyRelease(Binding.find) && scene.getKeyboardFocus() == null && !(commandMode && input.keyDown(Binding.selectUnitTypeModifier) && selectedUnits.any())) {
+            schemX = schemY = -1; // The schematic key may have been pressed just before the modifier
             FindDialog.INSTANCE.show();
         }
 
@@ -1030,7 +1031,9 @@ public class DesktopInput extends InputHandler{
             if(player.unit() != null) player.unit().clearBuilding(); // As of v8, the player unit is null when dead
         }
 
-        if(((Core.input.keyTap(Binding.schematicSelect) && !Binding.comboTapped(Binding.find)) || Core.input.keyTap(Binding.rebuildSelect)) && !Core.scene.hasKeyboard() && mode != breaking){
+        if(Core.input.keyTap(Binding.schematicSelect) && Binding.comboTapped(Binding.find)){
+            schemX = schemY = -1; // Breaking blocks leaves its start point behind, which would start a selection here
+        }else if((Core.input.keyTap(Binding.schematicSelect) || Core.input.keyTap(Binding.rebuildSelect)) && !Core.scene.hasKeyboard() && mode != breaking){
             schemX = rawCursorX;
             schemY = rawCursorY;
         }

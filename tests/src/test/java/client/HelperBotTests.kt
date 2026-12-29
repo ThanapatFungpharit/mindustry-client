@@ -12,6 +12,7 @@ import mindustry.gen.*
 import mindustry.gen.Unit
 import mindustry.type.*
 import mindustry.world.*
+import mindustry.world.blocks.defense.turrets.*
 import org.junit.jupiter.api.*
 import org.junit.jupiter.api.Assertions.*
 import test.ApplicationTests
@@ -41,7 +42,7 @@ class HelperBotTests {
         override fun transferInventory(build: Building) {
             deposits_.add(build)
             val n = build.acceptStack(unit.item(), unit.stack.amount, unit)
-            build.items.add(unit.item(), n)
+            if (build is ItemTurret.ItemTurretBuild) build.handleStack(unit.item(), n, unit) else build.items.add(unit.item(), n)
             unit.stack.amount -= n
         }
     }
@@ -117,6 +118,187 @@ class HelperBotTests {
         transfer.update()
         assertEquals(1, actor.taken.size)
         assertEquals(minOf(wanted, actor.unit.itemCapacity()), actor.taken[0].third)
+    }
+
+    /** A core at 20, 10 holding [items]. */
+    private fun core(vararg items: Pair<Item, Int>) = place(Blocks.coreShard, 20, 10).also { c -> items.forEach { c.items.add(it.first, it.second) } }
+
+    /** A salvo at 10, 10 with a sixth of its ammo, or none. */
+    private fun salvo(empty: Boolean = false) = (place(Blocks.salvo, 10, 10) as ItemTurret.ItemTurretBuild).also {
+        if (!empty) it.totalAmmo = (it.block as ItemTurret).maxAmmo / 6
+        AutoTransfer.minTransfer = 1 // A mod that other tests leave in the data folder changes how much ammo an item gives
+    }
+
+    /** A graphite press at 14, 10 that holds up to 20 coal and needs 3 to run. */
+    private fun press(coal: Int = 0) = place(Blocks.multiPress, 14, 10).also { it.items.add(Items.coal, coal) }
+
+    private fun attack(type: UnitType = UnitTypes.dagger) = enemy(type, 10, 20)
+
+    private fun firstTaken(): Item? {
+        transfer.update()
+        return actor.taken.firstOrNull()?.second
+    }
+
+    @Test fun lowTurretInAFightComesFirst() {
+        core(Items.coal to 1000, Items.graphite to 1000)
+        salvo()
+        press()
+        attack()
+        assertEquals(Items.graphite, firstTaken())
+    }
+
+    @Test fun lowTurretWaitsWithoutAFight() {
+        core(Items.coal to 1000, Items.graphite to 1000)
+        salvo()
+        press()
+        assertEquals(Items.coal, firstTaken())
+    }
+
+    @Test fun aircraftDontCountForGroundTurrets() {
+        core(Items.coal to 1000, Items.graphite to 1000)
+        place(Blocks.hail, 10, 10)
+        press()
+        attack(UnitTypes.flare)
+        assertEquals(Items.coal, firstTaken())
+    }
+
+    @Test fun loneEmptySalvoGetsAmmo() {
+        core(Items.graphite to 1000)
+        salvo(empty = true)
+        assertEquals(Items.graphite, firstTaken())
+    }
+
+    @Test fun emptyComesBeforeToppingUp() {
+        core(Items.coal to 1000, Items.graphite to 1000)
+        place(Blocks.duo, 10, 10)
+        press(coal = 7) // Runs, but takes 13 more
+        assertEquals(Items.graphite, firstTaken())
+    }
+
+    @Test fun factoriesAreSuppliedWithoutAmmo() {
+        core(Items.coal to 1000)
+        salvo()
+        press()
+        attack()
+        assertEquals(Items.coal, firstTaken())
+    }
+
+    @Test fun fillTargetDoesNotStarveAFight() {
+        AutoTransfer.satisfiedFill = 0f
+        core(Items.coal to 1000, Items.graphite to 1000)
+        salvo()
+        press()
+        attack()
+        assertEquals(Items.graphite, firstTaken())
+    }
+
+    @Test fun turretServedByOthersIsLeftToThem() {
+        core(Items.coal to 1000, Items.graphite to 1000)
+        val salvo = salvo()
+        press()
+        attack()
+        TransferPlanner.plan(Any(), salvo, Items.graphite, salvo.acceptStack(Items.graphite, 100, null))
+        assertEquals(Items.coal, firstTaken())
+    }
+
+    @Test fun disabledTurretHoldsNothingUp() {
+        core(Items.coal to 1000, Items.graphite to 1000)
+        salvo().enabled = false
+        press()
+        attack()
+        assertEquals(Items.coal, firstTaken())
+    }
+
+    @Test fun takesAmmoFromTheContainerThatHasIt() {
+        salvo()
+        press()
+        attack()
+        container(10, 14, Items.coal)
+        val ammo = container(10, 6, Items.graphite)
+        transfer.update()
+        assertSame(ammo, actor.taken[0].first)
+    }
+
+    @Test fun onlyAFightUsesTheReserve() {
+        core(Items.graphite to 50) // The reserve is 100
+        salvo(empty = true)
+        assertNull(firstTaken())
+        attack()
+        assertEquals(Items.graphite, firstTaken())
+    }
+
+    @Test fun othersOnTheTripLeaveTheReserveAlone() {
+        core(Items.graphite to 50)
+        val wanted = salvo(empty = true).acceptStack(Items.graphite, 100, null)
+        place(Blocks.hail, 14, 10) // Can't hit aircraft, so it isn't in the fight
+        attack(UnitTypes.flare)
+        transfer.update()
+        assertEquals(wanted, actor.taken[0].third) // Nothing for the hail
+    }
+
+    @Test fun carriedItemsArePutAwayForAFight() {
+        val home = core(Items.graphite to 1000)
+        salvo()
+        press(coal = 10) // Takes 10 of the 30
+        attack()
+        actor.unit.addItem(Items.coal, 30)
+        repeat(2) { transfer.update() }
+        assertSame(home, actor.deposits_[0])
+        assertEquals(Items.graphite, actor.taken[0].second)
+    }
+
+    @Test fun carriedItemsGoToABuildingThatTakesThemAll() {
+        core(Items.graphite to 1000)
+        salvo()
+        val press = press()
+        attack()
+        actor.unit.addItem(Items.coal, 15)
+        repeat(2) { transfer.update() }
+        assertSame(press, actor.deposits_[0])
+        assertEquals(Items.graphite, actor.taken[0].second)
+    }
+
+    @Test fun carriedItemsAreDeliveredWithoutAmmo() {
+        core()
+        salvo()
+        val press = press(coal = 10)
+        attack()
+        actor.unit.addItem(Items.coal, 30)
+        transfer.update()
+        assertSame(press, actor.deposits_[0])
+    }
+
+    @Test fun fightComesBeforeEmptyingBuildings() {
+        AutoTransfer.drain = true
+        core(Items.graphite to 1000)
+        salvo()
+        attack()
+        place(Blocks.siliconSmelter, 14, 10).let { it.items.add(Items.silicon, it.block.itemCapacity) }
+        assertEquals(Items.graphite, firstTaken())
+    }
+
+    @Test fun emptyingContinuesAfterAnInterruptingFight() {
+        AutoTransfer.drain = true
+        val home = core(Items.graphite to 1000)
+        salvo()
+        val kiln = place(Blocks.kiln, 14, 10)
+        kiln.items.add(Items.metaglass, kiln.block.itemCapacity)
+        transfer.update()
+        assertEquals(Items.metaglass, actor.unit.item())
+
+        state.rules.coreIncinerates = false
+        val capacity = home.getMaximumAccepted(Items.metaglass)
+        home.items.set(Items.metaglass, capacity) // Nowhere to put it during the fight
+        val enemy = attack()
+        transfer.update()
+        assertEquals(kiln.block.itemCapacity, actor.unit.stack.amount)
+
+        enemy.remove()
+        state.teams.updateTeamStats()
+        home.items.set(Items.metaglass, 0)
+        repeat(3) { transfer.update() }
+        assertEquals(0, actor.unit.stack.amount)
+        assertEquals(kiln.block.itemCapacity, home.items[Items.metaglass])
     }
 
     @Test fun plannerCountsDepositsUntilAnswered() {
@@ -293,6 +475,18 @@ class HelperBotTests {
         it.add()
         Groups.unit.updatePhysics()
         state.teams.updateTeamStats()
+    }
+
+    @Test fun turretKnowsWhenAnEnemyItCanHitIsNear() {
+        val duo = place(Blocks.duo, 10, 10) as BaseTurret.BaseTurretBuild // Range 20 tiles
+        val hail = place(Blocks.hail, 12, 10) as BaseTurret.BaseTurretBuild // Only targets ground
+        assertFalse(duo.enemyNear(8f * tilesize))
+        enemy(UnitTypes.flare, 10, 34)
+        assertTrue(duo.enemyNear(8f * tilesize)) // Out of range, but within the margin
+        assertFalse(duo.enemyNear(2f * tilesize))
+        assertFalse(hail.enemyNear(8f * tilesize)) // In range, but it can't hit aircraft
+        enemy(UnitTypes.dagger, 10, 20)
+        assertTrue(hail.enemyNear(8f * tilesize))
     }
 
     @Test fun onlyBotsThatCanHitTheEnemyFight() {

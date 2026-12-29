@@ -7,6 +7,7 @@ import arc.struct.*
 import arc.util.*
 import mindustry.*
 import mindustry.client.claj.ClajManagerDialog.*
+import mindustry.client.proxy.*
 import mindustry.game.EventType.*
 import mindustry.gen.*
 import mindustry.io.*
@@ -66,7 +67,7 @@ object ClajSupport {
             }
         })
 
-        client.connect(5000, ip, port, port)
+        ConnectionProxy.connect(client, ip, port)
         clients.add(client)
 
         return client
@@ -84,7 +85,7 @@ object ClajSupport {
             }
         })
 
-        client.connect(5000, ip, port, port)
+        ConnectionProxy.connect(client, ip, port)
         clients.add(client)
     }
 

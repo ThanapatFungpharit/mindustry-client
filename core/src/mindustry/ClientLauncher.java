@@ -16,6 +16,7 @@ import kotlin.*;
 import mindustry.ai.*;
 import mindustry.audio.*;
 import mindustry.client.*;
+import mindustry.client.utils.*;
 import mindustry.core.*;
 import mindustry.ctype.*;
 import mindustry.game.EventType.*;
@@ -230,6 +231,7 @@ public abstract class ClientLauncher extends ApplicationCore implements Platform
     @Override
     public void update(){
         PerfCounter.update.begin();
+        FocusKeys.update(input); // Client related
 
         int targetfps = ios ? 0 : Core.settings.getInt("fpscap", 120);
         boolean changed = lastTargetFps != targetfps && lastTargetFps != -1;
@@ -332,6 +334,7 @@ public abstract class ClientLauncher extends ApplicationCore implements Platform
 
     @Override
     public void resume(){
+        FocusKeys.focusGained(); // Client related
         if(finished){
             super.resume();
         }
@@ -339,6 +342,7 @@ public abstract class ClientLauncher extends ApplicationCore implements Platform
 
     @Override
     public void pause(){
+        FocusKeys.focusLost(input); // Client related
         //when the user tabs out on mobile, the exit() event doesn't fire reliably - in that case, just assume they're about to kill the app
         //this isn't 100% reliable but it should work for most cases
         if(mobile){
